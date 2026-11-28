@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" width="1280" height="520" role="img" aria-labelledby="t d">
+<title id="t">Every pod gets its own decoy token</title>
+<desc id="d">Three pods each hold their own decoy token with its own ID. The token from shop/api is copied to an attacker's laptop and used against the API server. The audit event carries the token's ID, which decoy-operator maps back to shop/api, and quarantines it.</desc>
+<rect width="1280" height="520" rx="20" fill="#14111d"/>
+<g font-family="Inter, 'Segoe UI', 'Noto Sans', 'Helvetica Neue', Arial, sans-serif">
+<text x="40" y="62" fill="#ffffff" font-size="30" font-weight="700">Every pod gets its own decoy token</text>
+<text x="40" y="92" fill="#cfc6e6" font-size="17">So a stolen token names the pod it was taken from, wherever it is used.</text>
+<rect x="40" y="124" width="790" height="364" rx="16" fill="none" stroke="#3d3263" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="60" y="152" fill="#cfc6e6" font-size="13" font-weight="700" letter-spacing="1.5">CLUSTER</text>
+<rect x="60" y="168" width="300" height="300" rx="12" fill="#191527" stroke="#3d3263"/>
+<text x="80" y="194" fill="#cfc6e6" font-size="13" font-weight="600">namespace shop</text>
+<rect x="80" y="210" width="260" height="70" rx="10" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="98" y="240" fill="#ffffff" font-size="17" font-weight="700">pod web-7d9</text>
+<text x="98" y="263" fill="#cfc6e6" font-size="13.5">own token, ID <tspan font-family="ui-monospace, 'SFMono-Regular', 'Liberation Mono', Menlo, monospace">3f9a…</tspan></text>
+<g stroke="#4fc3f7" stroke-width="3.2" fill="none" stroke-linecap="round"><circle cx="292" cy="246" r="8.0"/><path d="M300.0 246 H322.0 M314.0 246 v7.0 M321.0 246 v6.0"/></g>
+<rect x="80" y="296" width="260" height="70" rx="10" fill="#211b33" stroke="#ffc107" stroke-width="2.5"/>
+<text x="98" y="326" fill="#ffffff" font-size="17" font-weight="700">pod api-5f6</text>
+<text x="98" y="349" fill="#cfc6e6" font-size="13.5">own token, ID <tspan font-family="ui-monospace, 'SFMono-Regular', 'Liberation Mono', Menlo, monospace">81c2…</tspan></text>
+<g stroke="#ffc107" stroke-width="3.2" fill="none" stroke-linecap="round"><circle cx="292" cy="332" r="8.0"/><path d="M300.0 332 H322.0 M314.0 332 v7.0 M321.0 332 v6.0"/></g>
+<rect x="232" y="284" width="104" height="22" rx="11" fill="#ffc107"/>
+<text x="284" y="300" fill="#14111d" font-size="11.5" font-weight="800" text-anchor="middle" letter-spacing="0.8">QUARANTINED</text>
+<rect x="80" y="382" width="260" height="70" rx="10" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="98" y="412" fill="#ffffff" font-size="17" font-weight="700">pod cart-2b1</text>
+<text x="98" y="435" fill="#cfc6e6" font-size="13.5">own token, ID <tspan font-family="ui-monospace, 'SFMono-Regular', 'Liberation Mono', Menlo, monospace">c07e…</tspan></text>
+<g stroke="#81c784" stroke-width="3.2" fill="none" stroke-linecap="round"><circle cx="292" cy="418" r="8.0"/><path d="M300.0 418 H322.0 M314.0 418 v7.0 M321.0 418 v6.0"/></g>
+<rect x="440" y="168" width="200" height="64" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="540" y="207" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">API server</text>
+<line x1="540" y1="232" x2="540" y2="262" stroke="#cfc6e6" stroke-width="2.5"/>
+<path d="M534 256 L540 266 L546 256" fill="none" stroke="#cfc6e6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="420" y="270" width="390" height="92" rx="12" fill="#191527" stroke="#3d3263" stroke-width="1.5"/>
+<text x="440" y="294" fill="#cfc6e6" font-size="13" font-weight="600">audit event</text>
+<g font-family="ui-monospace, 'SFMono-Regular', 'Liberation Mono', Menlo, monospace" font-size="13.5"><text x="440" y="318" fill="#cfc6e6">user: …:shop:argocd-deployer</text><text x="440" y="340" fill="#ffc107">credential-id: JTI=81c2…</text></g>
+<line x1="540" y1="362" x2="540" y2="386" stroke="#ffc107" stroke-width="2.5"/>
+<path d="M534 380 L540 390 L546 380" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="420" y="394" width="390" height="74" rx="12" fill="#211b33" stroke="#ffc107" stroke-width="2"/>
+<text x="440" y="424" fill="#ffffff" font-size="17" font-weight="700">decoy-operator</text>
+<text x="440" y="450" fill="#cfc6e6" font-size="14">token <tspan font-family="ui-monospace, 'SFMono-Regular', 'Liberation Mono', Menlo, monospace" fill="#ffc107">81c2…</tspan> was issued to <tspan fill="#ffffff" font-weight="700">shop/api-5f6</tspan></text>
+<path d="M420 431 H384 V332 H350" fill="none" stroke="#ffc107" stroke-width="2.5"/>
+<path d="M356 326 L346 332 L356 338" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="930" y="168" width="300" height="150" rx="14" fill="#2a1622" stroke="#ef5350" stroke-opacity="0.75" stroke-width="1.5"/>
+<g stroke="#ef5350" stroke-width="3" fill="none" stroke-linejoin="round"><rect x="954" y="192" width="64" height="42" rx="4"/><path d="M946 242 h80 l-6 8 h-68 z"/></g>
+<text x="1038" y="212" fill="#ffffff" font-size="17" font-weight="700">Attacker's laptop</text>
+<text x="1038" y="234" fill="#cfc6e6" font-size="14">outside the cluster</text>
+<g stroke="#ffc107" stroke-width="3.2" fill="none" stroke-linecap="round"><circle cx="960" cy="284" r="8.0"/><path d="M968.0 284 H990.0 M982.0 284 v7.0 M989.0 284 v6.0"/></g>
+<text x="1004" y="289" fill="#cfc6e6" font-size="14">the stolen token, <tspan font-family="ui-monospace, 'SFMono-Regular', 'Liberation Mono', Menlo, monospace">81c2…</tspan></text>
+<path d="M340 318 H400 V146 H1080 V164" fill="none" stroke="#ef5350" stroke-width="2.5" stroke-dasharray="7 6"/>
+<path d="M1074 158 L1080 168 L1086 158" fill="none" stroke="#ef5350" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="470" cy="146" r="11" fill="#ef5350"/><text x="470" y="151" fill="#14111d" font-size="13" font-weight="800" text-anchor="middle">1</text>
+<text x="490" y="140" fill="#ef5350" font-size="14" font-weight="600">copied out of the exploited pod</text>
+<path d="M930 212 H648" fill="none" stroke="#ef5350" stroke-width="2.5"/>
+<path d="M654 206 L644 212 L654 218" fill="none" stroke="#ef5350" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="682" cy="212" r="11" fill="#ef5350"/><text x="682" y="217" fill="#14111d" font-size="13" font-weight="800" text-anchor="middle">2</text>
+<text x="702" y="204" fill="#ef5350" font-size="14" font-weight="600">used: kubectl get secrets</text>
+<circle cx="862" cy="420" r="11" fill="#ffc107"/><text x="862" y="425" fill="#14111d" font-size="13" font-weight="800" text-anchor="middle">3</text>
+<text x="882" y="425" fill="#ffc107" font-size="14" font-weight="600">The audit log names the token,</text>
+<text x="882" y="447" fill="#ffc107" font-size="14" font-weight="600">the token names the pod.</text>
+</g></svg>

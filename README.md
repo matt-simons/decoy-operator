@@ -1,8 +1,8 @@
-# decoy-operator
+<h1 align="center"><img src="docs/assets/banner.svg" alt="decoy-operator: decoys for OpenShift and Kubernetes that tell you, within seconds, which pod was compromised, and isolate it" width="100%"></h1>
 
-**Documentation:** the [Operator guide](docs/operator/index.md) for running it, the
-[Developer guide](docs/developer/index.md) for changing it; published as a
-site by `.github/workflows/docs.yaml` (`make docs-serve` to preview locally).
+**Documentation: [matt-simons.github.io/decoy-operator](https://matt-simons.github.io/decoy-operator/)**,
+with an [Operator guide](https://matt-simons.github.io/decoy-operator/operator/) for running it and a
+[Developer guide](https://matt-simons.github.io/decoy-operator/developer/) for changing it.
 
 A Kubernetes operator for OpenShift that plants decoys and responds when
 they are touched. Nothing legitimate ever uses a decoy, so any use is an
@@ -29,6 +29,10 @@ The operator then:
   was taken from wherever it's used;
 - alerts when Secrets are listed in a decoy namespace;
 - proves continuously that all of this works, through every API server.
+
+![How it works: plant decoys, the attacker takes the bait, the use is seen in every audit log, traced to the pod, and answered with quarantine, evidence capture and a notification](docs/assets/how-it-works.svg)
+
+![An attack, second by second: the attacker exploits a pod, reads the decoy and uses its token; decoy-operator alerts, traces, quarantines, captures evidence and notifies, all within seconds](docs/assets/attack-timeline.svg)
 
 ## Install (OpenShift 4.17+)
 
@@ -213,6 +217,8 @@ objects.
 
 Pods created after the alert are never blamed, which matters because pod
 IPs are reused.
+
+![Every pod gets its own decoy token: a token copied out of a pod and used elsewhere is traced back to that pod through its ID in the audit log](docs/assets/per-pod-tokens.svg)
 
 **Incidents** (`status.incidents` on the DecoyPolicy or HoneyEndpoint):
 - Repeats of the same activity within `--alert-merge-window` (60s; 5 minutes

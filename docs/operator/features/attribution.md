@@ -34,6 +34,8 @@ That's the signature of an exploited workload, and a requirement for
 
 ## Where it was used, and where it was taken from
 
+![A token copied out of a pod and used elsewhere is traced back to that pod through its ID](../../assets/per-pod-tokens.svg)
+
 An incident can name two pods:
 
 - **`pod`**: where the request came from, by source IP;

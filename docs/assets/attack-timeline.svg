@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-labelledby="t d">
+<title id="t">An attack, second by second</title>
+<desc id="d">An attacker exploits a pod, reads the decoy kubeconfig and uses its token. decoy-operator raises a file-read alert, traces the use to the pod, quarantines it, captures evidence to S3 and notifies, within seconds; the attacker's next request times out.</desc>
+<rect width="1280" height="560" rx="20" fill="#14111d"/>
+<g font-family="Inter, 'Segoe UI', 'Noto Sans', 'Helvetica Neue', Arial, sans-serif">
+<text x="40" y="62" fill="#ffffff" font-size="30" font-weight="700">An attack, second by second</text>
+<text x="40" y="92" fill="#cfc6e6" font-size="17">What an AI attack agent does in an exploited pod, and what decoy-operator does about it.</text>
+<text x="40" y="132" fill="#ef5350" font-size="13" font-weight="700" letter-spacing="1.5">ATTACKER</text>
+<text x="40" y="502" fill="#ffc107" font-size="13" font-weight="700" letter-spacing="1.5">DECOY-OPERATOR</text>
+<line x1="40" y1="296" x2="1228" y2="296" stroke="#5e5280" stroke-width="2"/>
+<path d="M1224 289 l12 7 l-12 7" fill="none" stroke="#5e5280" stroke-width="2" stroke-linejoin="round"/>
+<path d="M254 476 v8 H1224 v-8" fill="none" stroke="#ffc107" stroke-opacity="0.7" stroke-width="1.5"/>
+<text x="739.0" y="506" fill="#ffc107" font-size="14" font-weight="600" text-anchor="middle">all within seconds of the first touch</text>
+<rect x="40" y="146" width="186" height="100" rx="12" fill="#2a1622" stroke="#ef5350" stroke-opacity="0.75" stroke-width="1.5"/>
+<text x="56" y="174" fill="#ffffff" font-size="16" font-weight="700">Exploits a CVE</text>
+<text x="56" y="198" fill="#cfc6e6" font-size="14">Code execution in</text>
+<text x="56" y="218" fill="#cfc6e6" font-size="14">shop/web</text>
+<text x="212" y="232" fill="#ef5350" font-size="11.5" font-weight="700" text-anchor="end">ATT&amp;CK T1190</text>
+<line x1="133.0" y1="246" x2="133.0" y2="290" stroke="#ef5350" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle cx="133.0" cy="296" r="6" fill="#ef5350"/>
+<rect x="242" y="146" width="186" height="100" rx="12" fill="#2a1622" stroke="#ef5350" stroke-opacity="0.75" stroke-width="1.5"/>
+<text x="258" y="174" fill="#ffffff" font-size="16" font-weight="700">Hunts for secrets</text>
+<text x="258" y="198" fill="#cfc6e6" font-size="14">cat /etc/argocd/</text>
+<text x="258" y="218" fill="#cfc6e6" font-size="14">kubeconfig</text>
+<text x="414" y="232" fill="#ef5350" font-size="11.5" font-weight="700" text-anchor="end">ATT&amp;CK T1552.001</text>
+<line x1="335.0" y1="246" x2="335.0" y2="290" stroke="#ef5350" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle cx="335.0" cy="296" r="6" fill="#ef5350"/>
+<rect x="444" y="146" width="186" height="100" rx="12" fill="#2a1622" stroke="#ef5350" stroke-opacity="0.75" stroke-width="1.5"/>
+<text x="460" y="174" fill="#ffffff" font-size="16" font-weight="700">Uses the token</text>
+<text x="460" y="198" fill="#cfc6e6" font-size="14">kubectl get secrets:</text>
+<text x="460" y="218" fill="#cfc6e6" font-size="14">refused, but audited</text>
+<text x="616" y="232" fill="#ef5350" font-size="11.5" font-weight="700" text-anchor="end">ATT&amp;CK T1552.007</text>
+<line x1="537.0" y1="246" x2="537.0" y2="290" stroke="#ef5350" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle cx="537.0" cy="296" r="6" fill="#ef5350"/>
+<rect x="848" y="146" width="186" height="100" rx="12" fill="#2a1622" stroke="#ef5350" stroke-opacity="0.75" stroke-width="1.5"/>
+<text x="864" y="174" fill="#ffffff" font-size="16" font-weight="700">Tries again</text>
+<text x="864" y="198" fill="#cfc6e6" font-size="14">The connection</text>
+<text x="864" y="218" fill="#cfc6e6" font-size="14">times out</text>
+<line x1="941.0" y1="246" x2="941.0" y2="290" stroke="#ef5350" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle cx="941.0" cy="296" r="6" fill="#ef5350"/>
+<rect x="242" y="358" width="186" height="100" rx="12" fill="#211b33" stroke="#ffc107" stroke-opacity="0.75" stroke-width="1.5"/>
+<text x="258" y="386" fill="#ffffff" font-size="16" font-weight="700">File read alert</text>
+<text x="258" y="410" fill="#cfc6e6" font-size="14">Pod, container, process</text>
+<text x="258" y="430" fill="#cfc6e6" font-size="14">and command line</text>
+<line x1="335.0" y1="302" x2="335.0" y2="358" stroke="#ffc107" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle cx="335.0" cy="296" r="3" fill="#ffc107"/>
+<rect x="444" y="358" width="186" height="100" rx="12" fill="#211b33" stroke="#ffc107" stroke-opacity="0.75" stroke-width="1.5"/>
+<text x="460" y="386" fill="#ffffff" font-size="16" font-weight="700">Traced to the pod</text>
+<text x="460" y="410" fill="#cfc6e6" font-size="14">shop/web, by source IP</text>
+<text x="460" y="430" fill="#cfc6e6" font-size="14">and by the token&#x27;s ID</text>
+<line x1="537.0" y1="302" x2="537.0" y2="358" stroke="#ffc107" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle cx="537.0" cy="296" r="3" fill="#ffc107"/>
+<rect x="646" y="358" width="186" height="100" rx="12" fill="#211b33" stroke="#ffc107" stroke-opacity="0.75" stroke-width="1.5"/>
+<text x="662" y="386" fill="#ffffff" font-size="16" font-weight="700">Quarantined</text>
+<text x="662" y="410" fill="#cfc6e6" font-size="14">Network cut both ways;</text>
+<text x="662" y="430" fill="#cfc6e6" font-size="14">clean replacement starts</text>
+<line x1="739.0" y1="302" x2="739.0" y2="358" stroke="#ffc107" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle cx="739.0" cy="296" r="6" fill="#ffc107"/>
+<rect x="848" y="358" width="186" height="100" rx="12" fill="#211b33" stroke="#ffc107" stroke-opacity="0.75" stroke-width="1.5"/>
+<text x="864" y="386" fill="#ffffff" font-size="16" font-weight="700">Evidence captured</text>
+<text x="864" y="410" fill="#cfc6e6" font-size="14">Files, processes, deleted</text>
+<text x="864" y="430" fill="#cfc6e6" font-size="14">binaries to S3, hashed</text>
+<line x1="941.0" y1="302" x2="941.0" y2="358" stroke="#ffc107" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle cx="941.0" cy="296" r="3" fill="#ffc107"/>
+<rect x="1050" y="358" width="186" height="100" rx="12" fill="#211b33" stroke="#ffc107" stroke-opacity="0.75" stroke-width="1.5"/>
+<text x="1066" y="386" fill="#ffffff" font-size="16" font-weight="700">You&#x27;re told</text>
+<text x="1066" y="410" fill="#cfc6e6" font-size="14">Slack or webhook: what,</text>
+<text x="1066" y="430" fill="#cfc6e6" font-size="14">where, what was done</text>
+<line x1="1143.0" y1="302" x2="1143.0" y2="358" stroke="#ffc107" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 4"/>
+<circle cx="1143.0" cy="296" r="6" fill="#ffc107"/>
+</g></svg>

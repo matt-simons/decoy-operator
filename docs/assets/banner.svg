@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-labelledby="t d">
+  <title id="t">decoy-operator</title>
+  <desc id="d">A key hanging from a fishing hook: decoy credentials for OpenShift and Kubernetes that reveal which pod was compromised.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b1656"/>
+      <stop offset="1" stop-color="#110e1c"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd54f"/>
+      <stop offset="1" stop-color="#ffa000"/>
+    </linearGradient>
+    <!-- One gradient across the whole key, so its pieces match where they meet. -->
+    <linearGradient id="keygold" gradientUnits="userSpaceOnUse" x1="0" y1="190" x2="0" y2="312">
+      <stop offset="0" stop-color="#ffd54f"/>
+      <stop offset="1" stop-color="#ffa000"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffc107" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffc107" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="320" rx="20" fill="url(#bg)"/>
+  <rect width="1280" height="320" rx="20" fill="url(#grid)"/>
+
+  <!-- The bait: a key hanging from a hook -->
+  <g transform="translate(168 -4)">
+    <circle cx="-30" cy="236" r="118" fill="url(#glow)"/>
+    <!-- line from the top -->
+    <line x1="0" y1="0" x2="0" y2="64" stroke="#b39ddb" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/>
+    <!-- key ring, behind the hook -->
+    <circle cx="-30" cy="216" r="20" fill="none" stroke="url(#keygold)" stroke-width="11"/>
+    <!-- hook: eye, shank, bend, point with barb -->
+    <circle cx="0" cy="72" r="8" fill="none" stroke="#d1c4e9" stroke-width="5"/>
+    <path d="M0 80 V168 A30 30 0 0 1 -60 168 V146" fill="none" stroke="#d1c4e9" stroke-width="9" stroke-linecap="round"/>
+    <path d="M-60 132 L-69 150 L-51 150 Z" fill="#d1c4e9"/>
+    <!-- the ring's left side passes in front of the wire: threaded on it -->
+    <path d="M-50 216 A20 20 0 0 1 -30 196" fill="none" stroke="url(#keygold)" stroke-width="11" stroke-linecap="butt"/>
+    <!-- the key hangs straight down from the ring -->
+    <rect x="-36" y="234" width="12" height="74" rx="4" fill="url(#keygold)"/>
+    <rect x="-26" y="280" width="22" height="10" rx="2" fill="url(#keygold)"/>
+    <rect x="-26" y="297" width="15" height="10" rx="2" fill="url(#keygold)"/>
+  </g>
+
+  <!-- Words -->
+  <g font-family="Inter, 'Segoe UI', 'Noto Sans', 'Helvetica Neue', Arial, sans-serif">
+    <text x="320" y="128" fill="#ffffff" font-size="64" font-weight="700" letter-spacing="-1">decoy-operator</text>
+    <text x="322" y="180" fill="#ede7f6" font-size="25">Decoys for OpenShift and Kubernetes that tell you, within seconds,</text>
+    <text x="322" y="214" fill="#ede7f6" font-size="25">which pod was compromised, and isolate it.</text>
+    <text x="322" y="268" font-size="17" fill="#ffca28" font-weight="600" xml:space="preserve">Falco<tspan fill="#7e6ba8">   ·   </tspan>Sysdig Secure<tspan fill="#7e6ba8">   ·   </tspan>OpenShift 4.17+<tspan fill="#7e6ba8">   ·   </tspan>no false positives by design</text>
+  </g>
+</svg>

@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-labelledby="t d">
+<title id="t">How decoy-operator works</title>
+<desc id="d">Plant decoys; the attacker takes the bait; the use is seen in every API server audit log by Falco or Sysdig; the operator traces it to the pod; and responds by quarantining the pod, capturing evidence and notifying. A self-test proves detection works through every API server.</desc>
+<rect width="1280" height="560" rx="20" fill="#14111d"/>
+<g font-family="Inter, 'Segoe UI', 'Noto Sans', 'Helvetica Neue', Arial, sans-serif">
+<text x="40" y="62" fill="#ffffff" font-size="30" font-weight="700">How it works</text>
+<text x="40" y="92" fill="#cfc6e6" font-size="17">Every decoy use is an intruder: nothing legitimate ever touches one.</text>
+<rect x="40" y="120" width="216" height="300" rx="14" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<g stroke="#ffc107" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="138.0" cy="158" r="12"/><path d="M147.0 167 L166.0 186 M158.0 178 l7 -7 M164.0 184 l5 -5"/></g>
+<text x="60" y="224" fill="#ffc107" font-size="13" font-weight="700" letter-spacing="1.5">1 · PLANT</text>
+<text x="60" y="252" fill="#ffffff" font-size="19" font-weight="700">Decoys everywhere</text>
+<circle cx="65" cy="285" r="2.6" fill="#ffc107"/>
+<text x="74" y="290" fill="#cfc6e6" font-size="14.5">Decoy tokens in Secrets</text>
+<circle cx="65" cy="311" r="2.6" fill="#ffc107"/>
+<text x="74" y="316" fill="#cfc6e6" font-size="14.5">Mounted into real pods</text>
+<circle cx="65" cy="337" r="2.6" fill="#ffc107"/>
+<text x="74" y="342" fill="#cfc6e6" font-size="14.5">Honey paths on public</text>
+<text x="74" y="363" fill="#cfc6e6" font-size="14.5">hosts</text>
+<path d="M262 261.0 l12 9 l-12 9" fill="none" stroke="#ffc107" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="286" y="120" width="216" height="300" rx="14" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<g stroke="#ffc107" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="370.0" y="148" width="48" height="36" rx="6"/><path d="M380.0 160 l8 6 l-8 6 M392.0 174 h14"/></g>
+<text x="306" y="224" fill="#ffc107" font-size="13" font-weight="700" letter-spacing="1.5">2 · BITE</text>
+<text x="306" y="252" fill="#ffffff" font-size="19" font-weight="700">The attacker takes</text>
+<text x="306" y="276" fill="#ffffff" font-size="19" font-weight="700">the bait</text>
+<circle cx="311" cy="309" r="2.6" fill="#ffc107"/>
+<text x="320" y="314" fill="#cfc6e6" font-size="14.5">Reads the decoy file</text>
+<circle cx="311" cy="335" r="2.6" fill="#ffc107"/>
+<text x="320" y="340" fill="#cfc6e6" font-size="14.5">Uses the stolen token</text>
+<circle cx="311" cy="361" r="2.6" fill="#ffc107"/>
+<text x="320" y="366" fill="#cfc6e6" font-size="14.5">Lists Secrets, scans /.env</text>
+<path d="M508 261.0 l12 9 l-12 9" fill="none" stroke="#ffc107" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="532" y="120" width="216" height="300" rx="14" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<g stroke="#ffc107" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M614.0 166 Q640.0 142 666.0 166 Q640.0 190 614.0 166 Z"/><circle cx="640.0" cy="166" r="8"/></g>
+<text x="552" y="224" fill="#ffc107" font-size="13" font-weight="700" letter-spacing="1.5">3 · DETECT</text>
+<text x="552" y="252" fill="#ffffff" font-size="19" font-weight="700">Seen in every</text>
+<text x="552" y="276" fill="#ffffff" font-size="19" font-weight="700">audit log</text>
+<circle cx="557" cy="309" r="2.6" fill="#ffc107"/>
+<text x="566" y="314" fill="#cfc6e6" font-size="14.5">Falco or Sysdig Secure</text>
+<circle cx="557" cy="335" r="2.6" fill="#ffc107"/>
+<text x="566" y="340" fill="#cfc6e6" font-size="14.5">Every API server&#x27;s log</text>
+<circle cx="557" cy="361" r="2.6" fill="#ffc107"/>
+<text x="566" y="366" fill="#cfc6e6" font-size="14.5">Decoy rules, so no</text>
+<text x="566" y="387" fill="#cfc6e6" font-size="14.5">false positives</text>
+<path d="M754 261.0 l12 9 l-12 9" fill="none" stroke="#ffc107" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="778" y="120" width="216" height="300" rx="14" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<g stroke="#ffc107" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="886.0" cy="166" r="20"/><circle cx="886.0" cy="166" r="7"/><path d="M886.0 138 v10 M886.0 184 v10 M858.0 166 h10 M904.0 166 h10"/></g>
+<text x="798" y="224" fill="#ffc107" font-size="13" font-weight="700" letter-spacing="1.5">4 · TRACE</text>
+<text x="798" y="252" fill="#ffffff" font-size="19" font-weight="700">Which pod?</text>
+<circle cx="803" cy="285" r="2.6" fill="#ffc107"/>
+<text x="812" y="290" fill="#cfc6e6" font-size="14.5">Source IP → pod</text>
+<circle cx="803" cy="311" r="2.6" fill="#ffc107"/>
+<text x="812" y="316" fill="#cfc6e6" font-size="14.5">Token ID → the pod it</text>
+<text x="812" y="337" fill="#cfc6e6" font-size="14.5">was stolen from</text>
+<path d="M1000 261.0 l12 9 l-12 9" fill="none" stroke="#ffc107" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1024" y="120" width="216" height="300" rx="14" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<g stroke="#ffc107" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M1132.0 142 L1152.0 150 V168 C1152.0 180 1142.0 188 1132.0 192 C1122.0 188 1112.0 180 1112.0 168 V150 Z"/><path d="M1123.0 167 l6 7 l12 -13"/></g>
+<text x="1044" y="224" fill="#ffc107" font-size="13" font-weight="700" letter-spacing="1.5">5 · RESPOND</text>
+<text x="1044" y="252" fill="#ffffff" font-size="19" font-weight="700">Isolate, capture,</text>
+<text x="1044" y="276" fill="#ffffff" font-size="19" font-weight="700">tell</text>
+<circle cx="1049" cy="309" r="2.6" fill="#ffc107"/>
+<text x="1058" y="314" fill="#cfc6e6" font-size="14.5">Quarantine the pod</text>
+<circle cx="1049" cy="335" r="2.6" fill="#ffc107"/>
+<text x="1058" y="340" fill="#cfc6e6" font-size="14.5">Evidence to S3, hashed</text>
+<circle cx="1049" cy="361" r="2.6" fill="#ffc107"/>
+<text x="1058" y="366" fill="#cfc6e6" font-size="14.5">Slack, webhook, Events</text>
+<rect x="40" y="450" width="1200" height="64" rx="14" fill="#1b1530" stroke="#ffc107" stroke-opacity="0.45" stroke-dasharray="6 6"/>
+<path d="M58 482 h8 l5 -12 l7 24 l5 -12 h10" fill="none" stroke="#ffc107" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="106" y="479" fill="#ffffff" font-size="17" font-weight="700">Detection self-test</text>
+<text x="106" y="501" fill="#cfc6e6" font-size="15">Every few minutes the operator uses a decoy itself, through every API server, and checks the alert comes back: DetectionVerified.</text>
+</g></svg>

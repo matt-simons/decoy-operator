@@ -33,6 +33,9 @@ theme:
   icon:
     logo: material/shield-bug
 
+extra_css:
+  - assets/extra.css
+
 markdown_extensions:
   - admonition
   - attr_list

@@ -37,6 +37,8 @@ Enable it with `--enable-pod-injection`; the `config/injection` and
 
 ## Per-pod tokens
 
+![Every pod gets its own decoy token: a token copied out of shop/api and used from the attacker's laptop is traced, through its ID in the audit log, back to shop/api, which is quarantined](../../assets/per-pod-tokens.svg)
+
 Each pod gets **its own decoy token**, not the namespace's shared one.
 When a pod is created, the webhook requests a new token for the decoy
 service account and puts it, in the bait's format, into a Secret of its own

@@ -1,7 +1,6 @@
-# decoy-operator
+# decoy-operator { .visually-hidden }
 
-**Decoys for OpenShift and Kubernetes that tell you, within seconds, which
-workload has been compromised, and can isolate it automatically.**
+![decoy-operator: decoys for OpenShift and Kubernetes that tell you, within seconds, which pod was compromised, and isolate it](assets/banner.svg)
 
 The operator plants decoys: credentials, files and web paths that nothing
 legitimate ever uses. Any use of one is an intruder. That makes decoys well
@@ -36,6 +35,14 @@ credential they find and try it at machine speed (see
 </div>
 
 ## How it works
+
+![How it works: plant decoys, the attacker takes the bait, the use is seen in every audit log, traced to the pod, and answered with quarantine, evidence capture and a notification](assets/how-it-works.svg)
+
+## An attack, second by second
+
+![An attack, second by second: the attacker exploits a pod, reads the decoy and uses its token; decoy-operator alerts, traces, quarantines, captures evidence and notifies, all within seconds](assets/attack-timeline.svg)
+
+## The pieces
 
 ```mermaid
 flowchart LR
