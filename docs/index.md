@@ -8,6 +8,8 @@ suited to AI-driven attack frameworks such as ARTEX, which harvest every
 credential they find and try it at machine speed (see
 [ARTEX TTPs and decoys](background/artex-ttps-and-decoys.md)).
 
+![Animation: an AI attack agent exploits shop/web and copies out its decoy token, then uses it from outside the cluster; the API server audits the request, Falco alerts decoy-operator, which traces the token to shop/web, quarantines it, captures evidence to S3 and notifies Slack, all within seconds](assets/bait-taken.svg)
+
 ## Choose your guide
 
 <div class="grid cards" markdown>

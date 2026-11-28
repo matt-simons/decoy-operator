@@ -30,6 +30,8 @@ The operator then:
 - alerts when Secrets are listed in a decoy namespace;
 - proves continuously that all of this works, through every API server.
 
+![Animation: an AI attack agent exploits shop/web and copies out its decoy token, then uses it from outside the cluster; the API server audits the request, Falco alerts decoy-operator, which traces the token to shop/web, quarantines it, captures evidence to S3 and notifies Slack, all within seconds](docs/assets/bait-taken.svg)
+
 ![How it works: plant decoys, the attacker takes the bait, the use is seen in every audit log, traced to the pod, and answered with quarantine, evidence capture and a notification](docs/assets/how-it-works.svg)
 
 ![An attack, second by second: the attacker exploits a pod, reads the decoy and uses its token; decoy-operator alerts, traces, quarantines, captures evidence and notifies, all within seconds](docs/assets/attack-timeline.svg)
