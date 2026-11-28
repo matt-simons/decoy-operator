@@ -18,8 +18,8 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v5
-    - uses: actions/setup-go@v6
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v7
       with: {go-version-file: go.mod}
     - name: Generated code and manifests are up to date
       run: make verify-generated
@@ -41,16 +41,16 @@ jobs:
         # 1.30 = OpenShift 4.17, the oldest supported (admission policies).
         kubernetes: ["1.30.x", "1.37.x"]
     steps:
-    - uses: actions/checkout@v5
-    - uses: actions/setup-go@v6
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v7
       with: {go-version-file: go.mod}
     - run: make envtest ENVTEST_VERSIONS=${{ matrix.kubernetes }}
 
   vuln:
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v5
-    - uses: actions/setup-go@v6
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v7
       with: {go-version-file: go.mod}
     - name: Reachable vulnerabilities in the shipped binary
       run: make vuln
@@ -59,11 +59,11 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [verify]
     steps:
-    - uses: actions/checkout@v5
-    - uses: actions/setup-go@v6
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v7
       with: {go-version-file: go.mod}
     - uses: helm/kind-action@v1
-      with: {install_only: true}
+      with: {install_only: true, version: v0.33.0}
     - name: Cluster with falco-operator, Falco (k8saudit) and ingress-nginx
       run: make kind-up
     - name: Deploy the operator
@@ -90,26 +90,27 @@ jobs:
       packages: write
       id-token: write   # keyless signing
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
     - name: Version
       id: v
       run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
     - name: Build the production image (UBI, pinned by digest)
       run: make image IMG=ghcr.io/${{ github.repository }}:${{ github.sha }} VERSION=${{ steps.v.outputs.version }}
     - name: SBOM
-      uses: anchore/sbom-action@v0
+      uses: anchore/sbom-action@v0.24.4
       with:
         image: ghcr.io/${{ github.repository }}:${{ github.sha }}
         format: spdx-json
         output-file: sbom.spdx.json
     - name: Scan the image (fail on fixable high or critical)
-      uses: aquasecurity/trivy-action@v0.33.1
+      uses: aquasecurity/trivy-action@v0.36.0
       with:
+        version: v0.76.2
         image-ref: ghcr.io/${{ github.repository }}:${{ github.sha }}
         severity: HIGH,CRITICAL
         ignore-unfixed: true
         exit-code: "1"
-    - uses: actions/upload-artifact@v5
+    - uses: actions/upload-artifact@v7
       with: {name: sbom, path: sbom.spdx.json}
     - name: Push and sign (release tags only)
       if: startsWith(github.ref, 'refs/tags/v')
@@ -120,7 +121,7 @@ jobs:
         docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:${{ steps.v.outputs.version }}"
         docker push "$IMAGE:${{ steps.v.outputs.version }}"
         DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${{ steps.v.outputs.version }}")
-        curl -sSfL https://github.com/sigstore/cosign/releases/download/v2.6.1/cosign-linux-amd64 -o /usr/local/bin/cosign
+        curl -sSfL https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 -o /usr/local/bin/cosign
         chmod +x /usr/local/bin/cosign
         cosign sign --yes "$DIGEST"
         cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$DIGEST"
@@ -133,8 +134,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') && vars.OPENSHIFT_E2E == 'true'
     environment: openshift-test
     steps:
-    - uses: actions/checkout@v5
-    - uses: redhat-actions/openshift-tools-installer@v1
+    - uses: actions/checkout@v7
+    - uses: redhat-actions/openshift-tools-installer@v3
       with: {oc: "4.17"}
     - run: oc login --server="${{ secrets.OPENSHIFT_SERVER }}" --token="${{ secrets.OPENSHIFT_TOKEN }}"
     - run: make openshift-e2e IMG=ghcr.io/${{ github.repository }}:${GITHUB_REF_NAME#v}
