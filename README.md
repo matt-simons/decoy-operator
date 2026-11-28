@@ -134,6 +134,8 @@ an internet-facing component must be assumed forgeable.
 
 ## Detection
 
+![The pieces: decoy-operator in decoy-system places decoys in your application namespace, gets alerts from Falco (fed by the audit forwarder on each control-plane node), Sysdig Secure or the honey server, and responds by quarantining the pod, having the collector capture evidence to S3, and notifying Slack or a webhook](docs/assets/architecture.svg)
+
 The operator writes the same rules wherever detection runs:
 
 | Rule | Source | Priority |

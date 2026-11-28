@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 740" width="1280" height="740" role="img" aria-labelledby="t d">
+<title id="t">The pieces of decoy-operator</title>
+<desc id="d">decoy-operator in decoy-system places decoys in the application namespace: baits, a decoy mounted into the workload pod, and honey paths served by the honey server. API servers on the control-plane nodes write audit logs, which the audit forwarder feeds to Falco; Falco, Sysdig Secure and the honey server send alerts to the operator, which quarantines the pod, has the collector on its node capture evidence to an S3 bucket, and notifies Slack or a webhook.</desc>
+<rect width="1280" height="740" rx="20" fill="#14111d"/>
+<g font-family="Inter, 'Segoe UI', 'Noto Sans', 'Helvetica Neue', Arial, sans-serif">
+<text x="40" y="62" fill="#ffffff" font-size="30" font-weight="700">The pieces</text>
+<text x="40" y="92" fill="#cfc6e6" font-size="17">What runs where, and what talks to what.</text>
+<rect x="40" y="150" width="360" height="390" rx="16" fill="#191527" stroke="#3d3263" stroke-width="1.5"/>
+<text x="58" y="176" fill="#cfc6e6" font-size="12.5" font-weight="700" letter-spacing="1.4">YOUR APPLICATION NAMESPACE</text>
+<rect x="60" y="194" width="320" height="84" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="76" y="221" fill="#ffffff" font-size="16.5" font-weight="700">Decoy baits</text>
+<text x="76" y="244" fill="#cfc6e6" font-size="13.5">A decoy service account, its token</text>
+<text x="76" y="263" fill="#cfc6e6" font-size="13.5">planted in Secrets and ConfigMaps</text>
+<rect x="60" y="298" width="320" height="98" rx="12" fill="#211b33" stroke="#ffc107" stroke-width="1.5"/>
+<text x="76" y="325" fill="#ffffff" font-size="16.5" font-weight="700">Workload pod</text>
+<text x="76" y="348" fill="#cfc6e6" font-size="13.5">Your app, with its own decoy token</text>
+<text x="76" y="367" fill="#cfc6e6" font-size="13.5">mounted read-only, e.g. /etc/argocd</text>
+<g stroke="#ffc107" stroke-width="3" fill="none" stroke-linecap="round"><circle cx="334" cy="325" r="7"/><path d="M341 325 H361 M354 325 v6 M360 325 v5"/></g>
+<rect x="60" y="416" width="320" height="104" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="76" y="443" fill="#ffffff" font-size="16.5" font-weight="700">Honey paths</text>
+<text x="76" y="466" fill="#cfc6e6" font-size="13.5">/.env, /.git/config, ... on the app&#x27;s</text>
+<text x="76" y="485" fill="#cfc6e6" font-size="13.5">own host, through its Ingress or</text>
+<text x="76" y="504" fill="#cfc6e6" font-size="13.5">Route</text>
+<rect x="470" y="150" width="340" height="390" rx="16" fill="#191527" stroke="#3d3263" stroke-width="1.5"/>
+<text x="488" y="176" fill="#cfc6e6" font-size="12.5" font-weight="700" letter-spacing="1.4">DECOY-SYSTEM</text>
+<rect x="490" y="194" width="300" height="326" rx="12" fill="#211b33" stroke="#ffc107" stroke-width="2"/>
+<text x="508" y="223" fill="#ffffff" font-size="18" font-weight="700">decoy-operator</text>
+<circle cx="514" cy="253" r="3.5" fill="#ffc107"/>
+<text x="528" y="258" fill="#ffffff" font-size="15" font-weight="600">Policy controllers</text>
+<text x="528" y="278" fill="#cfc6e6" font-size="13.5">place decoys, write the rules</text>
+<circle cx="514" cy="307" r="3.5" fill="#ffc107"/>
+<text x="528" y="312" fill="#ffffff" font-size="15" font-weight="600">Pod-injection webhook</text>
+<text x="528" y="332" fill="#cfc6e6" font-size="13.5">mounts each pod&#x27;s own token</text>
+<circle cx="514" cy="361" r="3.5" fill="#ffc107"/>
+<text x="528" y="366" fill="#ffffff" font-size="15" font-weight="600">Alert receiver</text>
+<text x="528" y="386" fill="#cfc6e6" font-size="13.5">traces, quarantines, captures</text>
+<circle cx="514" cy="415" r="3.5" fill="#ffc107"/>
+<text x="528" y="420" fill="#ffffff" font-size="15" font-weight="600">Detection self-test</text>
+<text x="528" y="440" fill="#cfc6e6" font-size="13.5">through every API server</text>
+<circle cx="514" cy="469" r="3.5" fill="#ffc107"/>
+<text x="528" y="474" fill="#ffffff" font-size="15" font-weight="600">Notifier</text>
+<text x="528" y="494" fill="#cfc6e6" font-size="13.5">Slack, webhooks, Events</text>
+<rect x="880" y="150" width="360" height="250" rx="16" fill="#191527" stroke="#3d3263" stroke-width="1.5"/>
+<text x="898" y="176" fill="#cfc6e6" font-size="12.5" font-weight="700" letter-spacing="1.4">EACH CONTROL-PLANE NODE</text>
+<rect x="900" y="194" width="320" height="70" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="916" y="221" fill="#ffffff" font-size="16.5" font-weight="700">API servers</text>
+<text x="916" y="244" fill="#cfc6e6" font-size="13.5">kube, openshift, oauth: an audit log each</text>
+<rect x="900" y="286" width="320" height="94" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="916" y="313" fill="#ffffff" font-size="16.5" font-weight="700">Audit forwarder → Falco</text>
+<text x="916" y="336" fill="#cfc6e6" font-size="13.5">k8saudit and json plugins,</text>
+<text x="916" y="355" fill="#cfc6e6" font-size="13.5">decoy rules from the operator</text>
+<path d="M1060 264 V280" fill="none" stroke="#cfc6e6" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M1054 275 L1060 284 L1066 275" fill="none" stroke="#cfc6e6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="880" y="420" width="360" height="120" rx="16" fill="#191527" stroke="#3d3263" stroke-width="1.5"/>
+<text x="898" y="446" fill="#cfc6e6" font-size="12.5" font-weight="700" letter-spacing="1.4">OR</text>
+<rect x="900" y="450" width="320" height="74" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="916" y="477" fill="#ffffff" font-size="16.5" font-weight="700">Sysdig Secure</text>
+<text x="916" y="500" fill="#cfc6e6" font-size="13.5">rules synced by API, events forwarded</text>
+<rect x="40" y="580" width="360" height="92" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="56" y="607" fill="#ffffff" font-size="16.5" font-weight="700">Honey server</text>
+<text x="56" y="630" fill="#cfc6e6" font-size="13.5">decoy-honey: answers the honey paths,</text>
+<text x="56" y="649" fill="#cfc6e6" font-size="13.5">reports every hit</text>
+<rect x="470" y="580" width="340" height="92" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="486" y="607" fill="#ffffff" font-size="16.5" font-weight="700">Evidence collector</text>
+<text x="486" y="630" fill="#cfc6e6" font-size="13.5">decoy-collector, on every node: captures</text>
+<text x="486" y="649" fill="#cfc6e6" font-size="13.5">the compromised pod from the node</text>
+<rect x="880" y="580" width="170" height="92" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="896" y="607" fill="#ffffff" font-size="16.5" font-weight="700">S3 bucket</text>
+<text x="896" y="630" fill="#cfc6e6" font-size="13.5">evidence, hashed,</text>
+<text x="896" y="649" fill="#cfc6e6" font-size="13.5">write-only access</text>
+<rect x="1070" y="580" width="170" height="92" rx="12" fill="#211b33" stroke="#3d3263" stroke-width="1.5"/>
+<text x="1086" y="607" fill="#ffffff" font-size="16.5" font-weight="700">Slack, webhook</text>
+<text x="1086" y="630" fill="#cfc6e6" font-size="13.5">what happened,</text>
+<text x="1086" y="649" fill="#cfc6e6" font-size="13.5">where, what was done</text>
+<path d="M470 236 H404" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M411 230 L402 236 L411 242" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="436" y="228" fill="#ffc107" font-size="11.5" font-weight="600" text-anchor="middle">places</text>
+<path d="M470 347 H404" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M411 341 L402 347 L411 353" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="436" y="339" fill="#ffc107" font-size="11.5" font-weight="600" text-anchor="middle">mounts</text>
+<path d="M470 468 H404" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M411 462 L402 468 L411 474" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="436" y="460" fill="#ffc107" font-size="11.5" font-weight="600" text-anchor="middle">creates</text>
+<text x="436" y="363" fill="#ffc107" font-size="11.5" font-weight="600" text-anchor="middle">quarantines</text>
+<path d="M362 325 H391 V128 H1150 V190" fill="none" stroke="#ef5350" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<path d="M1144 183 L1150 192 L1156 183" fill="none" stroke="#ef5350" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="700" y="120" fill="#ef5350" font-size="13" font-weight="600" text-anchor="middle">an attacker uses a stolen decoy</text>
+<path d="M810 318 H876" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M869 312 L878 318 L869 324" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="844" y="310" fill="#ffc107" font-size="11.5" font-weight="600" text-anchor="middle">rules</text>
+<path d="M880 364 H814" fill="none" stroke="#b39ddb" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M821 358 L812 364 L821 370" fill="none" stroke="#b39ddb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="846" y="382" fill="#b39ddb" font-size="11.5" font-weight="600" text-anchor="middle">alerts</text>
+<path d="M810 468 H876" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M869 462 L878 468 L869 474" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="844" y="460" fill="#ffc107" font-size="11.5" font-weight="600" text-anchor="middle">rules</text>
+<path d="M880 502 H814" fill="none" stroke="#b39ddb" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M821 496 L812 502 L821 508" fill="none" stroke="#b39ddb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="846" y="520" fill="#b39ddb" font-size="11.5" font-weight="600" text-anchor="middle">events</text>
+<path d="M220 520 V576" fill="none" stroke="#cfc6e6" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M214 569 L220 578 L226 569" fill="none" stroke="#cfc6e6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M400 626 H436 V512 H466" fill="none" stroke="#b39ddb" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M459 506 L468 512 L459 518" fill="none" stroke="#b39ddb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="452" y="620" fill="#b39ddb" font-size="11.5" font-weight="600" text-anchor="middle">hits</text>
+<path d="M640 540 V576" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M634 569 L640 578 L646 569" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="648" y="565" fill="#ffc107" font-size="11.5" font-weight="600" text-anchor="start">EvidenceCapture</text>
+<path d="M810 626 H876" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M869 620 L878 626 L869 632" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M760 540 V560 H1155 V576" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M1149 569 L1155 578 L1161 569" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1000" y="554" fill="#ffc107" font-size="11.5" font-weight="600" text-anchor="middle">notifies</text>
+<path d="M40 705 H74" fill="none" stroke="#ffc107" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="84" y="710" fill="#cfc6e6" font-size="13.5">decoy-operator acts</text>
+<path d="M270 705 H304" fill="none" stroke="#b39ddb" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="314" y="710" fill="#cfc6e6" font-size="13.5">alerts come back</text>
+<path d="M500 705 H534" fill="none" stroke="#ef5350" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="544" y="710" fill="#cfc6e6" font-size="13.5">the attacker</text>
+</g></svg>

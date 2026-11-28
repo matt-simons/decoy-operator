@@ -44,37 +44,7 @@ credential they find and try it at machine speed (see
 
 ## The pieces
 
-```mermaid
-flowchart LR
-  subgraph cluster[OpenShift cluster]
-    op[decoy-operator]
-    subgraph app[Application namespace]
-      sa[Decoy ServiceAccount<br/>and token baits]
-      pod[Workload pod<br/>with decoy mounted]
-      ing[Honey paths<br/>/.env /.git/config]
-    end
-    honey[Honey server<br/>decoy-honey]
-    api[(kube-apiserver<br/>audit log)]
-    falco[Falco<br/>k8saudit + json plugins]
-  end
-  sysdig[Sysdig Secure]
-  notify[Webhook / Slack]
-
-  op -- places --> sa
-  op -- webhook mounts --> pod
-  op -- creates --> ing
-  ing --> honey
-  pod -. intruder uses token .-> api
-  api --> falco
-  api --> sysdig
-  op -- Rulesfile, Config --> falco
-  op -- rules API --> sysdig
-  falco -- alerts --> op
-  sysdig -- runtime policy events --> op
-  honey -- hits --> op
-  op -- traces, records, quarantines --> pod
-  op --> notify
-```
+![The pieces: decoy-operator in decoy-system places decoys in your application namespace, gets alerts from Falco (fed by the audit forwarder on each control-plane node), Sysdig Secure or the honey server, and responds by quarantining the pod, having the collector capture evidence to S3, and notifying Slack or a webhook](assets/architecture.svg)
 
 1. **Place decoys**: credentials ([DecoyPolicy](operator/features/decoy-credentials.md)),
    mounts in workloads ([pod injection](operator/features/pod-injection.md)),

@@ -11,7 +11,7 @@
       <stop offset="1" stop-color="#ffa000"/>
     </linearGradient>
     <!-- One gradient across the whole key, so its pieces match where they meet. -->
-    <linearGradient id="keygold" gradientUnits="userSpaceOnUse" x1="0" y1="190" x2="0" y2="312">
+    <linearGradient id="keygold" gradientUnits="userSpaceOnUse" x1="0" y1="185" x2="0" y2="303">
       <stop offset="0" stop-color="#ffd54f"/>
       <stop offset="1" stop-color="#ffa000"/>
     </linearGradient>
@@ -27,23 +27,33 @@
   <rect width="1280" height="320" rx="20" fill="url(#bg)"/>
   <rect width="1280" height="320" rx="20" fill="url(#grid)"/>
 
-  <!-- The bait: a key hanging from a hook -->
+  <!-- The bait: a key hanging from a hook. The wire runs through the
+       key's ring: the ring passes over it on the left and under it on the
+       right, each crossing cut with a small gap so neither clips the other. -->
   <g transform="translate(168 -4)">
-    <circle cx="-30" cy="236" r="118" fill="url(#glow)"/>
+    <defs>
+      <mask id="wire-under-ring" maskUnits="userSpaceOnUse" x="-200" y="-50" width="400" height="420">
+        <rect x="-200" y="-50" width="400" height="420" fill="#fff"/>
+        <path d="M-48.1 199.5 A20 20 0 0 1 -39.4 190.3" fill="none" stroke="#000" stroke-width="15"/>
+      </mask>
+      <mask id="ring-under-wire" maskUnits="userSpaceOnUse" x="-200" y="-50" width="400" height="420">
+        <rect x="-200" y="-50" width="400" height="420" fill="#fff"/>
+        <path d="M-9.9 190.3 A30 30 0 0 1 -21.7 196.8" fill="none" stroke="#000" stroke-width="17"/>
+      </mask>
+    </defs>
+    <circle cx="-30" cy="226" r="118" fill="url(#glow)"/>
     <!-- line from the top -->
     <line x1="0" y1="0" x2="0" y2="64" stroke="#b39ddb" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/>
-    <!-- key ring, behind the hook -->
-    <circle cx="-30" cy="216" r="20" fill="none" stroke="url(#keygold)" stroke-width="11"/>
+    <!-- key ring -->
+    <circle cx="-30" cy="208" r="20" fill="none" stroke="url(#keygold)" stroke-width="11" mask="url(#ring-under-wire)"/>
     <!-- hook: eye, shank, bend, point with barb -->
     <circle cx="0" cy="72" r="8" fill="none" stroke="#d1c4e9" stroke-width="5"/>
-    <path d="M0 80 V168 A30 30 0 0 1 -60 168 V146" fill="none" stroke="#d1c4e9" stroke-width="9" stroke-linecap="round"/>
+    <path d="M0 80 V168 A30 30 0 0 1 -60 168 V146" fill="none" stroke="#d1c4e9" stroke-width="9" stroke-linecap="round" mask="url(#wire-under-ring)"/>
     <path d="M-60 132 L-69 150 L-51 150 Z" fill="#d1c4e9"/>
-    <!-- the ring's left side passes in front of the wire: threaded on it -->
-    <path d="M-50 216 A20 20 0 0 1 -30 196" fill="none" stroke="url(#keygold)" stroke-width="11" stroke-linecap="butt"/>
     <!-- the key hangs straight down from the ring -->
-    <rect x="-36" y="234" width="12" height="74" rx="4" fill="url(#keygold)"/>
-    <rect x="-26" y="280" width="22" height="10" rx="2" fill="url(#keygold)"/>
-    <rect x="-26" y="297" width="15" height="10" rx="2" fill="url(#keygold)"/>
+    <rect x="-36" y="226" width="12" height="74" rx="4" fill="url(#keygold)"/>
+    <rect x="-26" y="272" width="22" height="10" rx="2" fill="url(#keygold)"/>
+    <rect x="-26" y="289" width="15" height="10" rx="2" fill="url(#keygold)"/>
   </g>
 
   <!-- Words -->
