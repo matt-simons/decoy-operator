@@ -1,0 +1,11 @@
+# Metrics and alerting for OpenShift user-workload monitoring. Add to an
+# install with:   components: [../monitoring]
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+- service.yaml
+- rbac.yaml
+- servicemonitor.yaml
+- prometheusrule.yaml
+patches:
+- path: deployment-patch.yaml

@@ -1,0 +1,27 @@
+# Falco watching syscalls, for the "Decoy File Read In Container" rule.
+# Needs a cluster that can load eBPF: it does NOT work on kind with
+# rootless podman (libpman: "ring buffer map type is not supported").
+# Use rootful podman/docker for kind, or a real cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: falco
+---
+apiVersion: instance.falcosecurity.dev/v1alpha1
+kind: Falco
+metadata:
+  name: falco
+  namespace: falco
+spec:
+  type: DaemonSet
+  # Rootless podman (kind on a workstation) only exposes host paths
+  # read-only; mount them that way. Not needed on a real cluster.
+  podTemplateSpec:
+    spec:
+      containers:
+      - name: falco
+        volumeMounts:
+        - {name: lib-modules, mountPath: /host/lib/modules, readOnly: true}
+        - {name: sys-fs, mountPath: /sys/module, readOnly: true}
+        - {name: proc-fs, mountPath: /host/proc, readOnly: true}
+        - {name: docker-socket, mountPath: /host/var/run/, readOnly: true}

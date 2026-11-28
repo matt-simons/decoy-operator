@@ -1,0 +1,140 @@
+# CI: everything that can be checked without an OpenShift cluster.
+# The OpenShift end-to-end test (hack/openshift) runs separately against a
+# real cluster; see the openshift-e2e job at the end.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CONTAINER_TOOL: docker
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-go@v6
+      with: {go-version-file: go.mod}
+    - name: Generated code and manifests are up to date
+      run: make verify-generated
+    - name: gofmt, vet, staticcheck
+      run: make lint
+    - name: Unit tests (race detector) and manifest consistency
+      run: make test-race
+    - name: Every kustomize install renders
+      run: make render-check
+    - name: Reference docs are up to date
+      run: |
+        make docs-reference
+        git diff --exit-code docs/operator/reference
+
+  envtest:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        # 1.30 = OpenShift 4.17, the oldest supported (admission policies).
+        kubernetes: ["1.30.x", "1.37.x"]
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-go@v6
+      with: {go-version-file: go.mod}
+    - run: make envtest ENVTEST_VERSIONS=${{ matrix.kubernetes }}
+
+  vuln:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-go@v6
+      with: {go-version-file: go.mod}
+    - name: Reachable vulnerabilities in the shipped binary
+      run: make vuln
+
+  kind-e2e:
+    runs-on: ubuntu-24.04
+    needs: [verify]
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-go@v6
+      with: {go-version-file: go.mod}
+    - uses: helm/kind-action@v1
+      with: {install_only: true}
+    - name: Cluster with falco-operator, Falco (k8saudit) and ingress-nginx
+      run: make kind-up
+    - name: Deploy the operator
+      run: make kind-deploy
+    - name: End to end (decoys, exploit, attribution, quarantine, honey paths)
+      run: make kind-e2e
+    - name: Load (bursts, merging, no lost alerts)
+      run: make kind-load
+    - name: Load across an operator rollout
+      run: ROLLOUT=1 DURATION=45 N2=50 make kind-load
+    - name: Diagnostics
+      if: failure()
+      run: |
+        kubectl get pods -A
+        kubectl get decoypolicies,honeyendpoints -o yaml
+        kubectl -n decoy-system logs -l app.kubernetes.io/name=decoy-operator --tail=300
+        kubectl -n falco-audit logs deploy/falco -c falco --tail=100
+
+  image:
+    runs-on: ubuntu-24.04
+    needs: [verify, envtest, vuln]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # keyless signing
+    steps:
+    - uses: actions/checkout@v5
+    - name: Version
+      id: v
+      run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+    - name: Build the production image (UBI, pinned by digest)
+      run: make image IMG=ghcr.io/${{ github.repository }}:${{ github.sha }} VERSION=${{ steps.v.outputs.version }}
+    - name: SBOM
+      uses: anchore/sbom-action@v0
+      with:
+        image: ghcr.io/${{ github.repository }}:${{ github.sha }}
+        format: spdx-json
+        output-file: sbom.spdx.json
+    - name: Scan the image (fail on fixable high or critical)
+      uses: aquasecurity/trivy-action@v0.33.1
+      with:
+        image-ref: ghcr.io/${{ github.repository }}:${{ github.sha }}
+        severity: HIGH,CRITICAL
+        ignore-unfixed: true
+        exit-code: "1"
+    - uses: actions/upload-artifact@v5
+      with: {name: sbom, path: sbom.spdx.json}
+    - name: Push and sign (release tags only)
+      if: startsWith(github.ref, 'refs/tags/v')
+      env:
+        IMAGE: ghcr.io/${{ github.repository }}
+      run: |
+        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:${{ steps.v.outputs.version }}"
+        docker push "$IMAGE:${{ steps.v.outputs.version }}"
+        DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${{ steps.v.outputs.version }}")
+        curl -sSfL https://github.com/sigstore/cosign/releases/download/v2.6.1/cosign-linux-amd64 -o /usr/local/bin/cosign
+        chmod +x /usr/local/bin/cosign
+        cosign sign --yes "$DIGEST"
+        cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$DIGEST"
+
+  # Runs the OpenShift test kit against a real cluster when one is
+  # configured (repository secrets OPENSHIFT_SERVER and OPENSHIFT_TOKEN).
+  openshift-e2e:
+    runs-on: ubuntu-24.04
+    needs: [image]
+    if: startsWith(github.ref, 'refs/tags/v') && vars.OPENSHIFT_E2E == 'true'
+    environment: openshift-test
+    steps:
+    - uses: actions/checkout@v5
+    - uses: redhat-actions/openshift-tools-installer@v1
+      with: {oc: "4.17"}
+    - run: oc login --server="${{ secrets.OPENSHIFT_SERVER }}" --token="${{ secrets.OPENSHIFT_TOKEN }}"
+    - run: make openshift-e2e IMG=ghcr.io/${{ github.repository }}:${GITHUB_REF_NAME#v}

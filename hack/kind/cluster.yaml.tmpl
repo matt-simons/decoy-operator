@@ -1,0 +1,45 @@
+# kind cluster for testing decoy-operator. Like OpenShift: three control-plane
+# nodes, each API server writing its own audit log to a file, read by Falco
+# (through the audit forwarder) on that node.   make kind-up
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: decoy
+kubeadmConfigPatches:
+- |
+  kind: ClusterConfiguration
+  apiServer:
+    extraArgs:
+    - name: audit-policy-file
+      value: /etc/kubernetes/audit/policy.yaml
+    - name: audit-log-path
+      value: /var/log/kubernetes/audit/kube-apiserver.log
+    - name: audit-log-format
+      value: json
+    # Small, so rotation happens during tests.
+    - name: audit-log-maxsize
+      value: "20"
+    - name: audit-log-maxbackup
+      value: "2"
+    extraVolumes:
+    - name: audit-policy
+      hostPath: /etc/kubernetes/audit
+      mountPath: /etc/kubernetes/audit
+      readOnly: true
+      pathType: Directory
+    - name: audit-logs
+      hostPath: /var/log/kubernetes/audit
+      mountPath: /var/log/kubernetes/audit
+      readOnly: false
+      pathType: DirectoryOrCreate
+nodes:
+- role: control-plane
+  extraMounts: &audit
+  - hostPath: __AUDIT_DIR__
+    containerPath: /etc/kubernetes/audit
+    readOnly: true
+    selinuxRelabel: true
+- role: control-plane
+  extraMounts: *audit
+- role: control-plane
+  extraMounts: *audit
+- role: worker

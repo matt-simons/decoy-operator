@@ -1,0 +1,17 @@
+# The full OpenShift install: operator with pod injection, alert receiver,
+# honey server, metrics and alerting.
+#   oc apply -k config/openshift
+resources:
+- ../injection
+- ../honey
+components:
+- ../monitoring
+# - ../sysdig     # Sysdig Secure rule sync and event intake
+# - ../collector             # evidence capture: a collector on every node
+# - ../collector-openshift   # ...and its SecurityContextConstraints
+patches:
+- path: deployment-patch.yaml
+images:
+- name: decoy-operator
+  newName: ghcr.io/matt-simons/decoy-operator   # published by CI on v* tags; or your own registry
+  newTag: latest

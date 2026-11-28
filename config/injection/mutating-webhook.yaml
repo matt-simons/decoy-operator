@@ -1,0 +1,41 @@
+# Mounts decoys into new pods. Designed to fail open: it never denies a pod,
+# and if the operator is down pods are created without decoys.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: decoy-operator-pod-injector
+  annotations:
+    # service-ca fills in caBundle.
+    service.beta.openshift.io/inject-cabundle: "true"
+webhooks:
+- name: pods.decoy.mattsimons.dev
+  admissionReviewVersions: ["v1"]
+  # Per-pod decoy tokens: the webhook creates a token and Secret, never on dry runs.
+  sideEffects: NoneOnDryRun
+  failurePolicy: Ignore
+  timeoutSeconds: 3
+  reinvocationPolicy: Never
+  clientConfig:
+    service:
+      name: decoy-operator-webhook
+      namespace: decoy-system
+      path: /mutate-v1-pod
+      port: 443
+  rules:
+  - apiGroups: [""]
+    apiVersions: ["v1"]
+    operations: ["CREATE"]
+    resources: ["pods"]
+    scope: Namespaced
+  # Never even call the webhook for platform namespaces, so it cannot slow
+  # down or interfere with OpenShift itself (needs OpenShift 4.17+).
+  matchConditions:
+  - name: not-platform-namespace
+    expression: >-
+      !request.namespace.startsWith('openshift') &&
+      !request.namespace.startsWith('kube-') &&
+      !(request.namespace in ['default', 'decoy-system'])
+  namespaceSelector:
+    matchExpressions:
+    - key: openshift.io/run-level
+      operator: DoesNotExist

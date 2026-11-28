@@ -1,0 +1,120 @@
+# Pod injection
+
+A mutating webhook mounts decoys read-only into real workloads as they are
+created. When an exploit gets code execution in a pod (T1190), the first
+thing an agent does is look for credentials in files (T1552.001). A decoy
+kubeconfig at `/etc/argocd/kubeconfig` is exactly what it hopes to find.
+
+```yaml
+spec:
+  podInjection:
+    podSelector:
+      matchLabels:
+        tier: frontend             # internet-facing workloads
+    mounts:
+    - name: argocd-deployer-kubeconfig   # a bait or decoy Secret of this policy
+      mountPath: /etc/argocd             # appears as /etc/argocd/kubeconfig
+      volumeName: argocd-config          # choose something unremarkable
+      containers: [app]                  # optional; default: every container
+    perPodTokens: true                   # default; see below
+```
+
+Enable it with `--enable-pod-injection`; the `config/injection` and
+`config/openshift` installs include it.
+
+## Two signals from one decoy
+
+| Signal | Detected by | Tells you |
+|---|---|---|
+| The file is **read** | **Decoy File Read In Container** ([syscall rule](falco.md#rules)) | The pod, container, image, process and command line, at the moment of reading, before the token is used |
+| The token is **used** | **Decoy Kubernetes Credential Used** | The request, and the pod it came from ([attribution](attribution.md)) |
+
+!!! tip "Pick paths the application never reads"
+    Any read raises a CRITICAL alert. Programs that read every file they
+    can see (config reloaders, malware scanners, backup agents) cause false
+    alarms. Annotate their pods `decoy.mattsimons.dev/skip: "true"`, or narrow
+    the `podSelector`.
+
+## Per-pod tokens
+
+Each pod gets **its own decoy token**, not the namespace's shared one.
+When a pod is created, the webhook requests a new token for the decoy
+service account and puts it, in the bait's format, into a Secret of its own
+(`argocd-deployer-kubeconfig-<8 characters>`), which is mounted instead.
+
+Every token has its own ID, which Kubernetes writes into each audit event.
+So wherever a stolen token is used, even from the attacker's own machine,
+the incident's `leakedFrom` names **the pod it was taken from**:
+
+```yaml
+attribution: outside-cluster
+leakedFrom: shop/api-85b57888b-jstqc
+response: 'quarantined: NetworkPolicy, detached from ReplicaSet api-85b57888b'
+```
+
+- **Exact, not inferred.** The token can only have come from that pod's
+  mount, so [quarantine](quarantine.md) and
+  [evidence capture](evidence-capture.md) act on that pod, whatever the
+  source IP.
+- **Still named after the pod is gone.** The operator records which pod
+  each token was issued to: `leakedFrom: shop/api-85b57888b-jstqc (deleted)`.
+- **Tokens outlive their pods.** The pod's Secret is deleted with the pod,
+  but its token keeps working until it expires (`--decoy-token-lifetime`,
+  90 days), so a copy stolen earlier still raises the alarm. Tokens are
+  renewed in place before they expire.
+- **Limited to the decoy identities.** Requesting tokens is a powerful
+  permission; the `decoy-operator-tokenrequest-guard` admission policy
+  allows it only for the identities in `decoy-allowed-identities`.
+- **Falls back safely.** If a token can't be issued in time, the pod gets
+  the shared bait, and `decoy_perpod_tokens_total{result="failed"}` counts
+  it.
+
+Requires Kubernetes 1.30 or later (OpenShift 4.17), for token IDs in audit
+events, and the [Falco integration](falco.md): Sysdig Secure rules don't
+carry the token ID. Only Secret baits get per-pod tokens; ConfigMap baits
+stay shared. Turn it off with `perPodTokens: false`.
+
+## Safety
+
+The webhook is designed so it can never break a workload:
+
+- **It fails open.** `failurePolicy: Ignore` with a 3-second timeout. On any
+  doubt, such as a decode error, a clashing path, or a missing placement,
+  the pod is admitted unchanged. It never denies a pod.
+- **It never sees platform namespaces.** Match conditions stop the API
+  server from calling it for `openshift*`, `kube-*`, `default` and
+  `decoy-system`.
+- **It only mounts objects the operator created.** If a bait's name belongs
+  to a real Secret, that Secret is not mounted, so a real credential is
+  never handed to a pod.
+- **It steps aside on clashes.** It skips containers that already use the
+  path or volume name, and skips init containers.
+- **Volumes are optional**, so a pod still starts if the bait is missing.
+- **No side effects on dry runs.** Per-pod tokens are only issued for real
+  pod creations.
+- **It changes Pods, not Deployments.** Argo CD and other GitOps tools see
+  no drift.
+- **Pods created while the operator restarts still get decoys**: a
+  replica only accepts pods once it is fully started.
+
+Existing pods get decoys when they are recreated:
+`oc rollout restart deployment/<name>`.
+
+## Validation
+
+The API server rejects:
+- a mount that names no bait or decoy Secret of the same policy;
+- a `mountPath` under `/var/run/secrets/kubernetes.io` or
+  `/run/secrets/kubernetes.io`, which would cover the pod's real token.
+
+## Visibility
+
+Anyone who can read the pod spec sees the decoy volume. Choose volume names
+and paths that look normal for the application.
+
+## Related
+
+- [Decoy credentials](decoy-credentials.md): the baits being mounted.
+- [Alert attribution](attribution.md): the `decoyMounted` flag.
+- [Automatic quarantine](quarantine.md): only pods with a decoy mounted are
+  quarantined.

@@ -1,0 +1,55 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: decoy-operator
+  namespace: decoy-system
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: decoy-operator
+  endpoints:
+  - port: metrics
+    scheme: https
+    interval: 30s
+    authorization:
+      type: Bearer
+      credentials:
+        name: decoy-operator-metrics-token
+        key: token
+    tlsConfig:
+      ca:
+        configMap:
+          # Every OpenShift namespace has the service CA bundle.
+          name: openshift-service-ca.crt
+          key: service-ca.crt
+      serverName: decoy-operator-metrics.decoy-system.svc
+---
+# A token for Prometheus to present, belonging to a service account allowed
+# to read /metrics.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: decoy-operator-metrics-scraper
+  namespace: decoy-system
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: decoy-operator-metrics-token
+  namespace: decoy-system
+  annotations:
+    kubernetes.io/service-account.name: decoy-operator-metrics-scraper
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: decoy-operator-metrics-scraper
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: decoy-operator-metrics-reader
+subjects:
+- kind: ServiceAccount
+  name: decoy-operator-metrics-scraper
+  namespace: decoy-system

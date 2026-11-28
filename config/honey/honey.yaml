@@ -1,0 +1,122 @@
+# The honey server: answers decoy paths on application hosts and reports
+# every request to the operator. It faces the internet, so it runs apart
+# from the operator, with no Kubernetes credentials and no privileges.
+# The operator writes its configuration (honey-config) and its report token
+# (decoy-honey-report-token).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: decoy-honey
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: decoy-honey
+  namespace: decoy-honey
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: decoy-honey
+  namespace: decoy-honey
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: decoy-honey
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: decoy-honey
+    spec:
+      serviceAccountName: decoy-honey
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: honey
+        image: decoy-operator:latest
+        args:
+        - honey
+        - --report-url=https://decoy-operator-webhook.decoy-system.svc/honey
+        env:
+        - name: HONEY_REPORT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: decoy-honey-report-token
+              key: token
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8081}
+        livenessProbe:
+          httpGet: {path: /healthz, port: 8081}
+          initialDelaySeconds: 10
+        volumeMounts:
+        - name: config
+          mountPath: /etc/honey
+          readOnly: true
+        - name: decoy-ca
+          mountPath: /etc/decoy-ca
+          readOnly: true
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 64Mi}
+      volumes:
+      - name: config
+        configMap:
+          name: honey-config
+          optional: true
+      - name: decoy-ca
+        configMap:
+          name: decoy-ca
+---
+# CA bundle for verifying the operator's certificate when reporting hits.
+# OpenShift's service-ca fills it in; elsewhere put the CA that signed the
+# webhook certificate under service-ca.crt.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: decoy-ca
+  namespace: decoy-honey
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"
+---
+# Anyone may connect on 8080 (the decoys are meant to be found). Outbound,
+# only DNS and the operator's receiver.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: decoy-honey
+  namespace: decoy-honey
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: decoy-honey
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+  - ports:
+    - port: 8080
+  egress:
+  - ports:
+    - {port: 53, protocol: UDP}
+    - {port: 53, protocol: TCP}
+    - {port: 5353, protocol: UDP}
+    - {port: 5353, protocol: TCP}
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: decoy-system
+    ports:
+    - port: 9443

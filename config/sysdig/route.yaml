@@ -1,0 +1,29 @@
+# Lets Sysdig Secure (SaaS) forward runtime policy events to the operator.
+# Only /sysdig/ is exposed; everything else on the operator stays internal.
+# Configure Sysdig event forwarding (Integrations > Event Forwarding >
+# Webhook) with:
+#   endpoint: https://<this route's host>/sysdig/
+#   authentication: Bearer token, the token in
+#     oc -n decoy-system get secret decoy-sysdig-receiver-token -o jsonpath='{.data.token}' | base64 -d
+#   data: Runtime Policy Events
+# With Sysdig agent local forwarding instead, point it at
+# https://decoy-operator-webhook.decoy-system.svc/sysdig/ and skip this Route.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: decoy-sysdig-intake
+  namespace: decoy-system
+  annotations:
+    # Only Sysdig's event-forwarding source addresses for your region.
+    # Replace with the published ranges (space-separated CIDRs).
+    haproxy.router.openshift.io/ip_whitelist: "192.0.2.0/24"
+spec:
+  path: /sysdig/
+  to:
+    kind: Service
+    name: decoy-operator-webhook
+  port:
+    targetPort: 9443
+  tls:
+    termination: reencrypt
+    insecureEdgeTerminationPolicy: None

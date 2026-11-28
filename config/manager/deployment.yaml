@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: decoy-operator
+  namespace: decoy-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: decoy-operator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: decoy-operator
+    spec:
+      serviceAccountName: decoy-operator
+      # The operator drains itself on SIGTERM (not ready, serve until
+      # traffic stops, finish queued alerts): up to 20s of drain plus 30s of
+      # graceful shutdown.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: manager
+        image: decoy-operator:latest
+        args:
+        - --leader-elect
+        # Uncomment to load the rules into falco-operator Falco instances:
+        # - --falco-audit-namespace=falco-audit
+        # - --falco-syscall-namespace=falco
+        # Uncomment to write your external API URL into decoy kubeconfigs:
+        # - --kubeconfig-server=https://api.CLUSTER.DOMAIN:6443
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: POD_SERVICE_ACCOUNT
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.serviceAccountName
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        ports:
+        - name: metrics
+          containerPort: 8443
+        livenessProbe:
+          httpGet: {path: /healthz, port: 8081}
+          initialDelaySeconds: 15
+        readinessProbe:
+          httpGet: {path: /readyz, port: 8081}
+          periodSeconds: 2
+        resources:
+          requests: {cpu: 10m, memory: 64Mi}
+          limits: {memory: 128Mi}

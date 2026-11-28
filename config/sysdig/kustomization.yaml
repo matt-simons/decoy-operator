@@ -1,0 +1,12 @@
+# Sysdig Secure integration. Add to an install with:  components: [../sysdig]
+# then create the API token Secret:
+#   oc -n decoy-system create secret generic decoy-sysdig --from-literal=api-token=<Secure API token>
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+- route.yaml
+patches:
+- path: deployment-patch.yaml
+  target:
+    kind: Deployment
+    name: decoy-operator

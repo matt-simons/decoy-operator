@@ -1,0 +1,14 @@
+# kind variant of config/samples/honeyendpoints.yaml (ingress-nginx, plain HTTP).
+apiVersion: decoy.mattsimons.dev/v1alpha1
+kind: HoneyEndpoint
+metadata:
+  name: shop-web
+spec:
+  namespace: shop
+  host: shop.example.com
+  name: static-content
+  ingressClassName: nginx
+  paths:
+  - {path: /.env, preset: dotenv}
+  - {path: /.git/config, preset: git-config}
+  - {path: /actuator/env, preset: actuator-env}

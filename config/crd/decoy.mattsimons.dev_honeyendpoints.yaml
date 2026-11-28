@@ -1,0 +1,355 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: honeyendpoints.decoy.mattsimons.dev
+spec:
+  group: decoy.mattsimons.dev
+  names:
+    kind: HoneyEndpoint
+    listKind: HoneyEndpointList
+    plural: honeyendpoints
+    shortNames:
+    - he
+    singular: honeyendpoint
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.host
+      name: Host
+      type: string
+    - jsonPath: .spec.namespace
+      name: Namespace
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          HoneyEndpoint adds decoy paths (/.env, /.git/config, ...) to the host of
+          a real application, through an Ingress in the application's namespace.
+          Requests are answered by the honey server and recorded as incidents.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: HoneyEndpointSpec is a set of decoy paths on one application
+              host.
+            properties:
+              annotations:
+                additionalProperties:
+                  type: string
+                description: |-
+                  Annotations for the Ingress, for example
+                  route.openshift.io/termination: edge on OpenShift.
+                type: object
+              credentialsSecretName:
+                description: |-
+                  CredentialsSecretName names a Secret in the operator's namespace whose
+                  keys fill the {{ .Get "KEY" }} placeholders in responses, for example
+                  Canarytokens AWS keys, so that using what was found raises a second
+                  alert. Missing keys get plausible generated values.
+                type: string
+              host:
+                description: Host is the application's public host name.
+                minLength: 1
+                type: string
+              ingressClassName:
+                type: string
+              name:
+                default: static-content
+                description: |-
+                  Name of the Ingress and of the Service behind it. Choose something
+                  unremarkable.
+                pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
+                type: string
+              namespace:
+                description: |-
+                  Namespace of the application whose host is decorated. On OpenShift,
+                  Routes that share a host must be in the same namespace, so the
+                  Ingress is created here.
+                minLength: 1
+                type: string
+              paths:
+                items:
+                  description: HoneyPath is one decoy path.
+                  properties:
+                    content:
+                      description: |-
+                        Content is a custom response body. It is a Go template: use
+                        {{ .Get "KEY" }} for credentials.
+                      type: string
+                    contentType:
+                      type: string
+                    delaySeconds:
+                      description: |-
+                        DelaySeconds slows the response, tarpit-style. Costs the scanner a
+                        little time; keep it short, since each delayed request holds a
+                        connection open on the honey server.
+                      format: int32
+                      maximum: 30
+                      minimum: 0
+                      type: integer
+                    path:
+                      pattern: ^/[^\s]*$
+                      type: string
+                    preset:
+                      description: HoneyPreset is a built-in decoy response.
+                      enum:
+                      - dotenv
+                      - git-config
+                      - actuator-env
+                      - aws-credentials
+                      type: string
+                    statusCode:
+                      default: 200
+                      format: int32
+                      maximum: 599
+                      minimum: 100
+                      type: integer
+                  required:
+                  - path
+                  type: object
+                  x-kubernetes-validations:
+                  - message: set exactly one of preset or content
+                    rule: has(self.preset) != has(self.content)
+                maxItems: 50
+                minItems: 1
+                type: array
+              tlsSecretName:
+                description: |-
+                  TLSSecretName is a TLS Secret in Namespace, normally the
+                  application's own certificate, so the decoy paths present the same
+                  certificate as the real site.
+                type: string
+              trustedProxyHops:
+                default: 1
+                description: |-
+                  TrustedProxyHops is how many proxies in front of the application
+                  append to X-Forwarded-For: 1 for the OpenShift router alone, 2 with
+                  an external load balancer or CDN in front of it. The client is the
+                  entry that many places from the end.
+                format: int32
+                maximum: 5
+                minimum: 1
+                type: integer
+            required:
+            - host
+            - namespace
+            - paths
+            type: object
+          status:
+            description: HoneyEndpointStatus is the observed state.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              incidents:
+                description: |-
+                  Incidents are the most recent requests for the decoy paths, newest
+                  first.
+                items:
+                  description: |-
+                    Incident is one alert about a decoy, with the workload it was traced to.
+                    Repeats of the same activity (same rule, credential or pod, and source)
+                    within a short window are merged into one incident: Count says how many
+                    alerts it stands for.
+                  properties:
+                    attribution:
+                      description: |-
+                        Attribution says how Pod was found: "falco" (the alert named the
+                        container), "pod-ip" (the request came from that pod's IP),
+                        "node-decoy-mount" (the request came from a node's IP and Pod is the
+                        only pod on that node with the decoy mounted: an inference, made when
+                        the network translates pod traffic to the node's address),
+                        "host-network" (a node or host-network pod), "outside-cluster" (no pod
+                        or node has that IP: the credential was taken and used elsewhere), or
+                        "unknown" (no source IP).
+                      type: string
+                    container:
+                      type: string
+                    count:
+                      description: Count of alerts merged into this incident.
+                      format: int32
+                      type: integer
+                    decoyMounted:
+                      description: |-
+                        DecoyMounted reports whether Pod had a decoy from this namespace
+                        mounted, which is the expected path for an exploited workload.
+                      type: boolean
+                    detail:
+                      description: Detail is the request (verb and URI), Secret, or
+                        file.
+                      type: string
+                    id:
+                      description: ID identifies the incident while repeats are merged
+                        into it.
+                      type: string
+                    image:
+                      type: string
+                    lastSeen:
+                      description: LastSeen is the time of the latest merged alert.
+                      format: date-time
+                      type: string
+                    leakedFrom:
+                      description: |-
+                        LeakedFrom is the pod a per-pod decoy token was issued to, as
+                        namespace/name: the pod it was stolen from, wherever it was used.
+                        "(deleted)" follows the name if the pod no longer exists.
+                      type: string
+                    namespace:
+                      description: Namespace holds the decoy that was touched.
+                      type: string
+                    pod:
+                      description: Pod is the workload the activity was traced to,
+                        as namespace/name.
+                      type: string
+                    process:
+                      description: Process and command line, for file reads.
+                      type: string
+                    response:
+                      description: |-
+                        Response is what the operator did, for example
+                        "quarantined: AdminNetworkPolicy, detached from ReplicaSet web-7d9".
+                      type: string
+                    rule:
+                      description: Rule is the Falco rule that fired.
+                      type: string
+                    sourceIP:
+                      description: SourceIP is where an API request came from.
+                      type: string
+                    time:
+                      description: Time of the first alert.
+                      format: date-time
+                      type: string
+                    user:
+                      description: User is who made the API request.
+                      type: string
+                  required:
+                  - attribution
+                  - namespace
+                  - rule
+                  - time
+                  type: object
+                maxItems: 50
+                type: array
+              observedGeneration:
+                format: int64
+                type: integer
+              placement:
+                description: |-
+                  Placement records the objects created (Ingress, Service,
+                  EndpointSlices), as for DecoyPolicy.
+                properties:
+                  namespace:
+                    type: string
+                  objects:
+                    items:
+                      description: |-
+                        ObjectRef records an object the operator created. The UID guards against
+                        touching a real object that later reuses the same name.
+                      properties:
+                        kind:
+                          type: string
+                        name:
+                          type: string
+                        uid:
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      - uid
+                      type: object
+                    type: array
+                  username:
+                    description: |-
+                      Username is the Kubernetes username of the decoy service account, as
+                      it appears in audit logs.
+                    type: string
+                required:
+                - namespace
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

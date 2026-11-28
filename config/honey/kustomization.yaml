@@ -1,0 +1,4 @@
+# Add to an install that has the alert receiver, and run the operator with
+# --alert-receiver --honey-namespace=decoy-honey.
+resources:
+- honey.yaml

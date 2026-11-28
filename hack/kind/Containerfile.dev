@@ -1,0 +1,6 @@
+# Local-only image: the statically linked binary built by `make build-static`.
+# (The production Containerfile builds from UBI.)
+FROM scratch
+COPY bin/manager-static /manager
+USER 65532
+ENTRYPOINT ["/manager"]

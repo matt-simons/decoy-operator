@@ -1,0 +1,38 @@
+# Adds decoy paths to the public host of a real application. Scanners and
+# agents like ARTEX fuzz hosts for exactly these files. Every request is
+# recorded with its client IP, and the content carries canary credentials,
+# so using what was found raises a second alert where they are checked.
+#
+# On OpenShift the Ingress becomes one Route per path. The paths are longer
+# than the application's "/" Route, so the router sends them here and
+# everything else to the application. The Ingress must be in the
+# application's namespace, because Routes sharing a host must be.
+apiVersion: decoy.mattsimons.dev/v1alpha1
+kind: HoneyEndpoint
+metadata:
+  name: shop-web
+spec:
+  namespace: shop
+  host: shop.apps.example.com
+  name: static-content                # Ingress and Service name; keep it dull
+  annotations:
+    route.openshift.io/termination: edge
+  tlsSecretName: shop-tls             # the app's certificate, so the decoys match it
+  trustedProxyHops: 1                 # 2 if a load balancer or CDN sits in front of the router
+  # Keys fill {{ .Get "KEY" }}: for example AWS_ACCESS_KEY_ID and
+  # AWS_SECRET_ACCESS_KEY from a Canarytoken. Missing keys get plausible
+  # generated values.
+  #   oc -n decoy-system create secret generic shop-canaries --from-literal=AWS_ACCESS_KEY_ID=... ...
+  credentialsSecretName: shop-canaries
+  paths:
+  - {path: /.env, preset: dotenv}
+  - {path: /.git/config, preset: git-config}
+  - {path: /actuator/env, preset: actuator-env}
+  - {path: /.aws/credentials, preset: aws-credentials}
+  - path: /backup/db.sql
+    contentType: application/sql
+    delaySeconds: 5
+    content: |
+      -- PostgreSQL database dump
+      CREATE TABLE admin_users (id int, email text, password_hash text);
+      INSERT INTO admin_users VALUES (1, 'ops@example.com', '{{ .Get "ADMIN_PASSWORD_HASH" }}');

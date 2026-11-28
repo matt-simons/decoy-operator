@@ -1,0 +1,17 @@
+# The decoy service account names the operator may mint tokens for.
+# Cluster admins own this list: the operator is blocked from changing it.
+# Comma-separated; every name here must also be used in a DecoyPolicy.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: decoy-allowed-identities
+  namespace: decoy-system
+data:
+  # decoy-heartbeat is the operator's own end-to-end test identity.
+  allowedServiceAccounts: "argocd-deployer,decoy-heartbeat"
+  # Namespaces the operator itself works in (always allowed).
+  operatorNamespaces: "decoy-system,decoy-honey,falco-audit,falco"
+  # Optional least privilege: if set, the operator may write only in these
+  # namespaces (plus its own). List every namespace that gets decoys or
+  # honey endpoints. Empty: anywhere outside platform namespaces.
+  allowedNamespaces: ""

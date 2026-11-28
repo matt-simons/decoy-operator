@@ -1,0 +1,205 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: evidencecaptures.decoy.mattsimons.dev
+spec:
+  group: decoy.mattsimons.dev
+  names:
+    kind: EvidenceCapture
+    listKind: EvidenceCaptureList
+    plural: evidencecaptures
+    shortNames:
+    - ec
+    singular: evidencecapture
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.pod.name
+      name: Pod
+      type: string
+    - jsonPath: .spec.pod.namespace
+      name: Namespace
+      type: string
+    - jsonPath: .spec.nodeName
+      name: Node
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.location
+      name: Location
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          EvidenceCapture is a forensic capture of a pod a decoy alert was traced
+          to: the files its containers changed or added, their writable volumes,
+          and their running processes, uploaded to object storage.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              EvidenceCaptureSpec says which pod to capture. The operator fills it in
+              from the live pod when a decoy alert is traced to it; it is not meant to
+              be written by hand.
+            properties:
+              containers:
+                description: Containers to capture.
+                items:
+                  description: CapturedContainer is one container of the pod.
+                  properties:
+                    containerID:
+                      description: |-
+                        ContainerID as the pod status reports it, for example
+                        "cri-o://<id>" or "containerd://<id>".
+                      type: string
+                    image:
+                      type: string
+                    imageID:
+                      type: string
+                    name:
+                      type: string
+                    writableVolumes:
+                      description: |-
+                        WritableVolumes are the mount paths of the container's emptyDir
+                        volumes. They are captured with the root filesystem's changes:
+                        attackers often write to /tmp, and /tmp is often an emptyDir.
+                      items:
+                        type: string
+                      type: array
+                  required:
+                  - containerID
+                  - name
+                  type: object
+                minItems: 1
+                type: array
+              incident:
+                description: Incident is the ID of the incident in the source's status.
+                type: string
+              nodeName:
+                description: NodeName is the node the pod runs on.
+                type: string
+              pod:
+                description: Pod is the pod to capture.
+                properties:
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  uid:
+                    type: string
+                required:
+                - name
+                - namespace
+                - uid
+                type: object
+              rule:
+                description: Rule is the rule that fired.
+                type: string
+              source:
+                description: |-
+                  Source is the resource whose incident triggered the capture, as
+                  Kind/name.
+                type: string
+            required:
+            - containers
+            - nodeName
+            - pod
+            - source
+            type: object
+            x-kubernetes-validations:
+            - message: spec is immutable
+              rule: self == oldSelf
+          status:
+            description: |-
+              EvidenceCaptureStatus is written by the collector on the pod's node.
+              Once a capture has finished, its result can't be changed, by anyone.
+            properties:
+              attempts:
+                description: |-
+                  Attempts counts started attempts; a collector that restarts during a
+                  capture tries again, up to three times.
+                format: int32
+                type: integer
+              completionTime:
+                format: date-time
+                type: string
+              files:
+                description: Files is the number of files and directories captured.
+                format: int32
+                type: integer
+              location:
+                description: Location of the archive, as s3://bucket/key.
+                type: string
+              message:
+                description: Message explains a failure, or lists what could not be
+                  captured.
+                type: string
+              phase:
+                description: Phase is Pending, Running, Succeeded or Failed.
+                enum:
+                - Pending
+                - Running
+                - Succeeded
+                - Failed
+                type: string
+              reported:
+                description: |-
+                  Reported is set by the operator once it has sent the result as a
+                  notification and Event.
+                type: boolean
+              sha256:
+                description: |-
+                  SHA256 of the archive as uploaded. Compare it with the downloaded
+                  object to show the evidence is unchanged.
+                type: string
+              size:
+                description: Size of the archive in bytes.
+                format: int64
+                type: integer
+              startTime:
+                format: date-time
+                type: string
+              truncated:
+                description: |-
+                  Truncated is true when size limits left files out or cut them short;
+                  the archive's manifest.json lists which.
+                type: boolean
+            type: object
+            x-kubernetes-validations:
+            - message: a finished capture's result can't be changed
+              rule: '!has(oldSelf.phase) || !(oldSelf.phase in [''Succeeded'', ''Failed''])
+                || (self.phase == oldSelf.phase && has(self.location) == has(oldSelf.location)
+                && (!has(self.location) || self.location == oldSelf.location) && has(self.sha256)
+                == has(oldSelf.sha256) && (!has(self.sha256) || self.sha256 == oldSelf.sha256)
+                && has(self.size) == has(oldSelf.size) && (!has(self.size) || self.size
+                == oldSelf.size))'
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

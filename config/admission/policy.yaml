@@ -1,0 +1,248 @@
+# Anyone who can create Secrets in a namespace can mint a token for ANY
+# service account there. These policies stop a compromised operator from
+# minting tokens for real (privileged) service accounts, and from editing
+# its own allow-list. Requires ValidatingAdmissionPolicy (OpenShift 4.17+).
+# If you change the operator's namespace or service account name, update
+# the username in both matchConditions.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: decoy-operator-token-guard
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["secrets"]
+  matchConditions:
+  - name: is-decoy-operator
+    expression: request.userInfo.username == 'system:serviceaccount:decoy-system:decoy-operator'
+  validations:
+  - expression: >-
+      object.type != 'kubernetes.io/service-account-token' ||
+      (has(object.metadata.annotations) &&
+       'kubernetes.io/service-account.name' in object.metadata.annotations &&
+       object.metadata.annotations['kubernetes.io/service-account.name'] in
+         params.data.allowedServiceAccounts.split(',').map(s, s.trim()))
+    message: >-
+      decoy-operator may only create token Secrets for service accounts listed
+      in decoy-system/decoy-allowed-identities
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: decoy-operator-token-guard
+spec:
+  policyName: decoy-operator-token-guard
+  validationActions: ["Deny"]
+  paramRef:
+    name: decoy-allowed-identities
+    namespace: decoy-system
+    parameterNotFoundAction: Deny
+---
+# Per-pod decoy tokens are requested through the TokenRequest API
+# (serviceaccounts/token). The RBAC for that would let the operator mint a
+# token for any service account; this limits it to the decoy identities.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: decoy-operator-tokenrequest-guard
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["serviceaccounts/token"]
+  matchConditions:
+  - name: is-decoy-operator
+    expression: request.userInfo.username == 'system:serviceaccount:decoy-system:decoy-operator'
+  validations:
+  - expression: >-
+      request.name in params.data.allowedServiceAccounts.split(',').map(s, s.trim())
+    message: >-
+      decoy-operator may only request tokens for service accounts listed in
+      decoy-system/decoy-allowed-identities
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: decoy-operator-tokenrequest-guard
+spec:
+  policyName: decoy-operator-tokenrequest-guard
+  validationActions: ["Deny"]
+  paramRef:
+    name: decoy-allowed-identities
+    namespace: decoy-system
+    parameterNotFoundAction: Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: decoy-operator-allowlist-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["configmaps"]
+      resourceNames: ["decoy-allowed-identities"]
+  matchConditions:
+  - name: is-decoy-operator
+    expression: request.userInfo.username == 'system:serviceaccount:decoy-system:decoy-operator'
+  validations:
+  - expression: "false"
+    message: decoy-operator may not change its own allow-list
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: decoy-operator-allowlist-guard
+spec:
+  policyName: decoy-operator-allowlist-guard
+  validationActions: ["Deny"]
+---
+# Quarantine needs "patch" on pods. Unrestricted, that would let the
+# operator change a pod's container image (the kubelet restarts the same pod
+# on the new image: code execution in any workload), relabel pods into other
+# Services or NetworkPolicies, or repoint owner references so the garbage
+# collector deletes them. This policy allows exactly the quarantine edit:
+# remove labels, add decoy.mattsimons.dev/quarantined=true, and set the
+# decoy.mattsimons.dev/quarantine annotation. Every edit must leave the pod
+# quarantined, and so network-isolated.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: decoy-operator-pod-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["UPDATE", "CREATE", "DELETE"]
+      resources: ["pods", "pods/*"]
+  matchConditions:
+  - name: is-decoy-operator
+    expression: request.userInfo.username == 'system:serviceaccount:decoy-system:decoy-operator'
+  variables:
+  - name: qLabel
+    expression: "'decoy.mattsimons.dev/quarantined'"
+  - name: qAnnotation
+    expression: "'decoy.mattsimons.dev/quarantine'"
+  validations:
+  - expression: request.operation == 'UPDATE' && (!has(request.subResource) || request.subResource == '')
+    message: decoy-operator may not create or delete pods, or use pod subresources
+  - expression: >-
+      !request.namespace.startsWith('openshift') && !request.namespace.startsWith('kube-') &&
+      !(request.namespace in ['default', 'decoy-system'])
+    message: decoy-operator may not modify pods in platform namespaces
+  - expression: object.spec == oldObject.spec
+    message: decoy-operator may not change a pod's spec
+  - expression: >-
+      has(object.metadata.labels) && variables.qLabel in object.metadata.labels &&
+      object.metadata.labels[variables.qLabel] == 'true'
+    message: every decoy-operator edit must quarantine the pod
+  - expression: >-
+      object.metadata.labels.all(k, k == variables.qLabel ||
+        (has(oldObject.metadata.labels) && k in oldObject.metadata.labels &&
+         oldObject.metadata.labels[k] == object.metadata.labels[k]))
+    message: decoy-operator may only remove labels, or add the quarantine label
+  - expression: >-
+      (!has(object.metadata.annotations) ||
+        object.metadata.annotations.all(k, k == variables.qAnnotation ||
+          (has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations &&
+           oldObject.metadata.annotations[k] == object.metadata.annotations[k]))) &&
+      (!has(oldObject.metadata.annotations) ||
+        oldObject.metadata.annotations.all(k, k == variables.qAnnotation ||
+          (has(object.metadata.annotations) && k in object.metadata.annotations)))
+    message: decoy-operator may only set the decoy.mattsimons.dev/quarantine annotation
+  - expression: >-
+      has(object.metadata.ownerReferences) == has(oldObject.metadata.ownerReferences) &&
+      (!has(object.metadata.ownerReferences) || object.metadata.ownerReferences == oldObject.metadata.ownerReferences) &&
+      has(object.metadata.finalizers) == has(oldObject.metadata.finalizers) &&
+      (!has(object.metadata.finalizers) || object.metadata.finalizers == oldObject.metadata.finalizers)
+    message: decoy-operator may not change owner references or finalizers
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: decoy-operator-pod-guard
+spec:
+  policyName: decoy-operator-pod-guard
+  validationActions: ["Deny"]
+---
+# The operator can write Secrets, ConfigMaps, ServiceAccounts and the honey
+# objects in any namespace, by name. This keeps it out of platform
+# namespaces always, and, if allowedNamespaces is set, confines it to the
+# namespaces that are meant to have decoys.
+#
+# What this cannot do: tell the operator's own objects from real ones in an
+# allowed namespace. Any marker the policy could check (a label, a field
+# manager) would also tell an intruder which objects are decoys, and any
+# list the operator keeps itself, a compromised operator could edit.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: decoy-operator-write-guard
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["secrets", "configmaps", "serviceaccounts", "services"]
+    - apiGroups: ["networking.k8s.io"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["ingresses", "networkpolicies"]
+    - apiGroups: ["discovery.k8s.io"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["endpointslices"]
+  matchConditions:
+  - name: is-decoy-operator
+    expression: request.userInfo.username == 'system:serviceaccount:decoy-system:decoy-operator'
+  variables:
+  - name: own
+    expression: >-
+      has(params.data.operatorNamespaces) &&
+      request.namespace in params.data.operatorNamespaces.split(',').map(s, s.trim())
+  - name: allowList
+    expression: >-
+      has(params.data.allowedNamespaces) ? params.data.allowedNamespaces.split(',').map(s, s.trim()).filter(s, s != '') : []
+  validations:
+  - expression: >-
+      variables.own ||
+      (!request.namespace.startsWith('openshift') && !request.namespace.startsWith('kube-') &&
+       !(request.namespace in ['default']))
+    message: decoy-operator may not write in platform namespaces
+  - expression: variables.own || size(variables.allowList) == 0 || request.namespace in variables.allowList
+    message: decoy-operator may only write in the namespaces listed in decoy-allowed-identities allowedNamespaces
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: decoy-operator-write-guard
+spec:
+  policyName: decoy-operator-write-guard
+  validationActions: ["Deny"]
+  paramRef:
+    name: decoy-allowed-identities
+    namespace: decoy-system
+    parameterNotFoundAction: Deny

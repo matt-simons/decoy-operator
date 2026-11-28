@@ -1,0 +1,9 @@
+resources:
+- ../crd
+- ../rbac
+- ../manager
+- ../admission
+images:
+- name: decoy-operator
+  newName: decoy-operator   # e.g. image-registry.openshift-image-registry.svc:5000/decoy-system/decoy-operator
+  newTag: latest

@@ -1,0 +1,63 @@
+# An S3-compatible store for evidence archives on kind (SeaweedFS), with two
+# identities, as in production: the collector may only write, the
+# responder may read. Testing only: no TLS, fixed keys.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: decoy-s3
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: s3-identities
+  namespace: decoy-s3
+stringData:
+  s3.json: |
+    {"identities": [
+      {"name": "collector", "credentials": [{"accessKey": "collector", "secretKey": "collector-secret-key"}],
+       "actions": ["Write:evidence"]},
+      {"name": "responder", "credentials": [{"accessKey": "responder", "secretKey": "responder-secret-key"}],
+       "actions": ["Read:evidence", "List:evidence"]},
+      {"name": "admin", "credentials": [{"accessKey": "admin", "secretKey": "admin-secret-key"}],
+       "actions": ["Admin"]}
+    ]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3
+  namespace: decoy-s3
+spec:
+  selector:
+    matchLabels: {app: s3}
+  template:
+    metadata:
+      labels: {app: s3}
+    spec:
+      containers:
+      - name: seaweedfs
+        image: docker.io/chrislusf/seaweedfs@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
+        args: ["server", "-dir=/data", "-ip.bind=0.0.0.0", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-volume.max=50", "-master.volumeSizeLimitMB=64"]
+        ports:
+        - containerPort: 8333
+        readinessProbe:
+          tcpSocket: {port: 8333}
+        volumeMounts:
+        - {name: data, mountPath: /data}
+        - {name: identities, mountPath: /etc/seaweedfs}
+      volumes:
+      - name: data
+        emptyDir: {}
+      - name: identities
+        secret: {secretName: s3-identities}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3
+  namespace: decoy-s3
+spec:
+  selector: {app: s3}
+  ports:
+  - port: 8333
+    targetPort: 8333

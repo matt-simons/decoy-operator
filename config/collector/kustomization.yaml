@@ -1,0 +1,12 @@
+# Evidence capture: a collector on every node. Add to an install with
+#   components: [../collector]
+# (on OpenShift also ../collector-openshift), then say where archives go:
+#   oc -n decoy-collector create configmap decoy-evidence-store \
+#     --from-literal=S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com \
+#     --from-literal=S3_BUCKET=<bucket> --from-literal=S3_REGION=eu-west-1 \
+#     --from-literal=S3_SSE=kms --from-literal=S3_KMS_KEY_ID=<key ARN>
+# and enable response.capture in a DecoyPolicy.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+- collector.yaml

@@ -1,0 +1,6 @@
+# The collector's SecurityContextConstraints on OpenShift. Use together with
+# ../collector.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+- scc.yaml

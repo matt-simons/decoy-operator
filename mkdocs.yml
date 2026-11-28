@@ -1,0 +1,103 @@
+site_name: decoy-operator
+site_description: Decoy credentials, honey paths, detection and automatic response for OpenShift and Kubernetes
+# Where the site is published.
+site_url: https://matt-simons.github.io/decoy-operator/
+repo_url: https://github.com/matt-simons/decoy-operator
+repo_name: decoy-operator
+copyright: Copyright &copy; 2026 Matt Simons. Licensed under the GNU GPL v3 or later.
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - content.code.copy
+    - content.tabs.link
+    - search.highlight
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      accent: amber
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      accent: amber
+      toggle: {icon: material/weather-sunny, name: Light mode}
+  icon:
+    logo: material/shield-bug
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.details
+  - pymdownx.highlight: {anchor_linenums: true}
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed: {alternate_style: true}
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - Operator guide:
+      - operator/index.md
+      - Install on OpenShift: operator/install.md
+      - Features:
+          - operator/features/index.md
+          - Decoy credentials: operator/features/decoy-credentials.md
+          - Pod injection: operator/features/pod-injection.md
+          - Honey endpoints: operator/features/honey-endpoints.md
+          - Secret-list alert: operator/features/secret-list.md
+          - Falco integration: operator/features/falco.md
+          - Audit log forwarding: operator/features/audit-forwarder.md
+          - Sysdig Secure integration: operator/features/sysdig.md
+          - Detection self-test: operator/features/heartbeat.md
+          - Alert attribution: operator/features/attribution.md
+          - Incidents and notifications: operator/features/incidents.md
+          - Automatic quarantine: operator/features/quarantine.md
+          - Evidence capture: operator/features/evidence-capture.md
+          - Monitoring and alerting: operator/features/monitoring.md
+      - Security model: operator/security.md
+      - Reference:
+          - API: operator/reference/api.md
+          - Command-line flags: operator/reference/flags.md
+          - Metrics: operator/reference/metrics.md
+          - Conditions: operator/reference/conditions.md
+      - Sizing and tuning: operator/tuning.md
+      - Troubleshooting: operator/troubleshooting.md
+      - Upgrading: operator/upgrading.md
+  - Developer guide:
+      - developer/index.md
+      - Architecture: developer/architecture.md
+      - Alert processing and bursts: developer/alert-processing.md
+      - Lifecycle: developer/lifecycle.md
+      - Local environment: developer/local-environment.md
+      - Testing: developer/testing.md
+      - CI and release: developer/build.md
+      - Working on the docs: developer/docs.md
+  - Background:
+      - ARTEX TTPs and decoys: background/artex-ttps-and-decoys.md
+      - "Upstream bug: k8saudit ka.sourceips": background/k8saudit-sourceips-bug.md
+  - Project status: status.md

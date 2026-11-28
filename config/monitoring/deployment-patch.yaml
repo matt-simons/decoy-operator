@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: decoy-operator
+  namespace: decoy-system
+spec:
+  template:
+    spec:
+      containers:
+      - name: manager
+        args:
+        - --leader-elect
+        - --enable-pod-injection
+        - --metrics-cert-dir=/etc/metrics-certs
+        volumeMounts:
+        - name: metrics-tls
+          mountPath: /etc/metrics-certs
+          readOnly: true
+      volumes:
+      - name: metrics-tls
+        secret:
+          secretName: decoy-operator-metrics-tls

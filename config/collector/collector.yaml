@@ -1,0 +1,173 @@
+# The evidence collector: one pod per node, which captures the pods that
+# decoy alerts are traced to on that node. It reads the node's process
+# table and container filesystems, so it is the most privileged part of
+# decoy-operator; see docs/operator/features/evidence-capture.md.
+#
+# It has its own namespace: it needs the privileged Pod Security level,
+# and decoy-system stays restricted. Its object-store credentials live here
+# too, out of the operator's reach.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: decoy-collector
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+    # OpenShift: keep these labels rather than deriving them from SCCs.
+    security.openshift.io/scc.podSecurityLabelSync: "false"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: decoy-collector
+  namespace: decoy-collector
+---
+# Only EvidenceCaptures, only in decoy-system (the operator's namespace). No access to pods, Secrets
+# or anything else: everything the collector needs is in the capture, and
+# what it captures it reads from the node.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: decoy-collector
+  namespace: decoy-system
+rules:
+- apiGroups: ["decoy.mattsimons.dev"]
+  resources: ["evidencecaptures"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["decoy.mattsimons.dev"]
+  resources: ["evidencecaptures/status"]
+  verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: decoy-collector
+  namespace: decoy-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: decoy-collector
+subjects:
+- kind: ServiceAccount
+  name: decoy-collector
+  namespace: decoy-collector
+---
+# RBAC can't say "only captures on your own node". A collector's token
+# names its node (authentication.kubernetes.io/node-name), so a compromised
+# node can't forge or spoil the results of captures on other nodes.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: decoy-collector-node-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["decoy.mattsimons.dev"]
+      apiVersions: ["*"]
+      operations: ["UPDATE"]
+      resources: ["evidencecaptures/status"]
+  matchConditions:
+  - name: is-collector
+    expression: request.userInfo.username == 'system:serviceaccount:decoy-collector:decoy-collector'
+  validations:
+  - expression: >-
+      'authentication.kubernetes.io/node-name' in request.userInfo.extra &&
+      object.spec.nodeName in request.userInfo.extra['authentication.kubernetes.io/node-name']
+    message: a collector may only update captures of pods on its own node
+  - expression: >-
+      !has(object.status.reported) || !object.status.reported ||
+      (has(oldObject.status.reported) && oldObject.status.reported)
+    message: only the operator marks a capture reported
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: decoy-collector-node-guard
+spec:
+  policyName: decoy-collector-node-guard
+  validationActions: ["Deny"]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: decoy-collector
+  namespace: decoy-collector
+  labels:
+    app.kubernetes.io/name: decoy-collector
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: decoy-collector
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 10%
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: decoy-collector
+    spec:
+      serviceAccountName: decoy-collector
+      # The node's process table: /proc/<pid> of every container, and
+      # /proc/1/root, the node's filesystem.
+      hostPID: true
+      # Every node, control plane included: an attacker can get anywhere.
+      tolerations:
+      - operator: Exists
+      priorityClassName: system-node-critical
+      containers:
+      - name: collector
+        image: decoy-operator:latest
+        # --namespace: where the operator creates EvidenceCaptures.
+        args: ["collector", "--namespace=decoy-system"]
+        env:
+        - name: NODE_NAME
+          valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+        envFrom:
+        # Where archives go: S3_ENDPOINT, S3_BUCKET, S3_REGION, S3_PREFIX,
+        # S3_SSE, S3_KMS_KEY_ID, S3_RETENTION_DAYS, S3_RETENTION_MODE,
+        # CLUSTER_NAME. The collector doesn't start without it.
+        - configMapRef:
+            name: decoy-evidence-store
+        # Static credentials, if not using a web-identity role:
+        # AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. Give them write
+        # access only (s3:PutObject).
+        - secretRef:
+            name: decoy-evidence-credentials
+            optional: true
+        ports:
+        - name: health
+          containerPort: 8081
+        livenessProbe:
+          httpGet: {path: /healthz, port: health}
+        readinessProbe:
+          httpGet: {path: /readyz, port: health}
+        resources:
+          requests: {cpu: 10m, memory: 64Mi}
+          limits: {memory: 512Mi}
+        securityContext:
+          # Root, with only the two capabilities reading another
+          # container's processes and files needs. Not privileged.
+          runAsUser: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+            add: ["SYS_PTRACE", "DAC_READ_SEARCH"]
+          seccompProfile:
+            type: RuntimeDefault
+          # SELinux would stop a container process reading other
+          # containers' files. Ignored on nodes without SELinux.
+          seLinuxOptions:
+            type: spc_t
+        volumeMounts:
+        - name: work
+          mountPath: /var/tmp/decoy-capture
+      volumes:
+      # Archives are written here before upload: room for one capture
+      # (--max-bytes, compressed).
+      - name: work
+        emptyDir:
+          sizeLimit: 2Gi

@@ -1,0 +1,11 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: decoy-honey
+  namespace: decoy-honey
+spec:
+  template:
+    spec:
+      containers:
+      - name: honey
+        imagePullPolicy: Never

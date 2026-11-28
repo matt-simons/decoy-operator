@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: decoy-operator
+  namespace: decoy-system
+spec:
+  template:
+    spec:
+      containers:
+      - name: manager
+        imagePullPolicy: Never
+        args:
+        - --leader-elect
+        - --enable-pod-injection
+        - --falco-audit-namespace=falco-audit
+        - --alert-receiver
+        - --honey-namespace=decoy-honey
+        - --heartbeat-interval=30s
+        - --heartbeat-timeout=20s

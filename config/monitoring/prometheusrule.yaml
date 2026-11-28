@@ -1,0 +1,80 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: decoy-operator
+  namespace: decoy-system
+spec:
+  groups:
+  - name: decoy-operator
+    rules:
+    - alert: DecoyTriggered
+      expr: increase(decoy_alerts_received_total[5m]) > 0
+      labels: {severity: critical}
+      annotations:
+        summary: A decoy was touched
+        description: >-
+          {{ $value | humanize }} decoy alert(s) from {{ $labels.source }} in the
+          last 5 minutes. See the incidents in `oc get decoypolicy -o yaml`
+          and Warning events on the pods involved.
+    - alert: DecoyDetectionBroken
+      expr: max(decoy_detection_heartbeat_success) == 0
+      for: 10m
+      labels: {severity: critical}
+      annotations:
+        summary: Decoy alerts are not working
+        description: >-
+          The operator's test use of a decoy credential has not been detected
+          for 10 minutes. Real decoy use would go unnoticed. Check the audit
+          feed, Falco, its plugins and rules, and the alert receiver.
+    - alert: DecoyDetectionHeartbeatMissing
+      expr: absent(decoy_detection_heartbeat_success)
+      for: 15m
+      labels: {severity: warning}
+      annotations:
+        summary: No decoy detection heartbeat is being reported
+        description: The heartbeat self-test is not running (no leader, or disabled).
+    - alert: DecoyAlertsDropped
+      expr: increase(decoy_alerts_dropped_total[10m]) > 0
+      labels: {severity: warning}
+      annotations:
+        summary: Decoy alerts were dropped
+        description: >-
+          The alert queue was full. Raise --alert-queue-size or --alert-workers.
+          The alerts are still in Falco's own log.
+    - alert: DecoyIncidentsNotRecorded
+      expr: increase(decoy_incident_flush_errors_total[10m]) > 0
+      for: 10m
+      labels: {severity: warning}
+      annotations:
+        summary: Decoy incidents are failing to be recorded
+    - alert: DecoyPodsQuarantined
+      expr: decoy_quarantined_pods > 0
+      for: 24h
+      labels: {severity: warning}
+      annotations:
+        summary: 'Quarantined pods are still waiting for investigation ({{ $labels.policy }})'
+        description: >-
+          {{ $value }} pod(s) quarantined more than a day ago still exist. See
+          status.quarantinedPods; investigate, then delete them or remove the
+          decoy.mattsimons.dev/quarantined label.
+    - alert: DecoyEvidenceCaptureFailed
+      expr: increase(decoy_evidence_captures_total{phase="Failed"}[1h]) > 0
+      labels: {severity: warning}
+      annotations:
+        summary: An evidence capture failed
+        description: >-
+          oc -n decoy-system get evidencecaptures shows which, and its
+          status.message why. The pod is still quarantined if quarantine is on:
+          collect what you need before deleting it.
+    - alert: DecoyPolicyNotReady
+      expr: decoy_policy_condition{type="Ready"} == 0
+      for: 15m
+      labels: {severity: warning}
+      annotations:
+        summary: 'Decoys of policy {{ $labels.policy }} are not all in place'
+    - alert: DecoyAlertsNotProgrammed
+      expr: decoy_policy_condition{type="AlertsProgrammed"} == 0
+      for: 15m
+      labels: {severity: warning}
+      annotations:
+        summary: 'Falco has not loaded the decoy rules for {{ $labels.policy }}'

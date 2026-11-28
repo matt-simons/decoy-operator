@@ -1,0 +1,56 @@
+# Plants an "ArgoCD deployer" identity with no permissions in team-payments
+# and every production namespace. Its token is left in a kubeconfig Secret
+# and in a ConfigMap, the way careless real credentials are often found, and
+# mounted into the pods of web-facing workloads, where an attacker who gets
+# code execution will look first. Any API call with the token, or any read
+# of the mounted file, raises an alert.
+#
+# Select namespaces with labels you already use. A label such as
+# "decoys=enabled" would tell an intruder where the traps are.
+apiVersion: decoy.mattsimons.dev/v1alpha1
+kind: DecoyPolicy
+metadata:
+  name: argocd-deployer
+spec:
+  namespaces: ["team-payments"]
+  namespaceSelector:
+    matchLabels:
+      environment: production
+  serviceAccount:
+    name: argocd-deployer          # must be in decoy-allowed-identities
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: argocd
+    baits:
+    - kind: Secret
+      name: argocd-deployer-kubeconfig
+      format: Kubeconfig
+    - kind: ConfigMap
+      name: deploy-pipeline-settings
+      format: Token
+      key: DEPLOY_TOKEN
+  # Needs the webhook: install with  oc apply -k config/injection
+  podInjection:
+    podSelector:
+      matchLabels:
+        tier: frontend
+    mounts:
+    - name: argocd-deployer-kubeconfig   # appears as /etc/argocd/kubeconfig
+      mountPath: /etc/argocd
+      volumeName: argocd-config
+  # Isolate the pod a decoy alert is traced to (needs --alert-receiver).
+  # Only pods with this policy's decoy mounted, never platform namespaces
+  # or host-network pods. The pod keeps running for forensics.
+  response:
+    quarantine:
+      enabled: true
+      detach: true            # let the Deployment replace it; drop it from Services
+      includeInferred: false  # true also acts on node-IP inference (see README)
+  # Optional: fake cloud keys you generated elsewhere (Canarytokens, or an
+  # IAM user with no permissions alerting via CloudTrail). Create the source
+  # Secret in decoy-system first:
+  #   oc -n decoy-system create secret generic canary-aws \
+  #     --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=...
+  # secrets:
+  # - name: s3-backup-credentials
+  #   sourceSecretName: canary-aws

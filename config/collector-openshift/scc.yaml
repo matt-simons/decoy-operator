@@ -1,0 +1,56 @@
+# Exactly what the collector needs, instead of the privileged SCC: the
+# host's PID namespace, two capabilities, root, and the spc_t SELinux type.
+# No host network, host paths, privileged containers or privilege
+# escalation.
+apiVersion: security.openshift.io/v1
+kind: SecurityContextConstraints
+metadata:
+  name: decoy-collector
+allowHostPID: true
+allowHostIPC: false
+allowHostNetwork: false
+allowHostPorts: false
+allowHostDirVolumePlugin: false
+allowPrivilegedContainer: false
+allowPrivilegeEscalation: false
+defaultAllowPrivilegeEscalation: false
+allowedCapabilities: ["SYS_PTRACE", "DAC_READ_SEARCH"]
+defaultAddCapabilities: []
+requiredDropCapabilities: []
+readOnlyRootFilesystem: true
+runAsUser:
+  type: RunAsAny
+seLinuxContext:
+  type: RunAsAny
+fsGroup:
+  type: RunAsAny
+supplementalGroups:
+  type: RunAsAny
+seccompProfiles: ["runtime/default"]
+volumes: ["configMap", "downwardAPI", "emptyDir", "projected", "secret"]
+users: []
+groups: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: decoy-collector-scc
+rules:
+- apiGroups: ["security.openshift.io"]
+  resources: ["securitycontextconstraints"]
+  resourceNames: ["decoy-collector"]
+  verbs: ["use"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: decoy-collector-scc
+  namespace: decoy-collector
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: decoy-collector-scc
+subjects:
+- kind: ServiceAccount
+  name: decoy-collector
+  namespace: decoy-collector

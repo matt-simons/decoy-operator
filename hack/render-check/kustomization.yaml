@@ -1,0 +1,7 @@
+# Renders every component together, to check they compose (make render-check).
+resources:
+- ../../config/openshift
+components:
+- ../../config/sysdig
+- ../../config/collector
+- ../../config/collector-openshift

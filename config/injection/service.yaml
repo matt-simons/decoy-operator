@@ -1,0 +1,16 @@
+# OpenShift's service-ca operator writes a serving certificate for this
+# Service into the named Secret, and rotates it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: decoy-operator-webhook
+  namespace: decoy-system
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: decoy-operator-webhook-tls
+spec:
+  selector:
+    app.kubernetes.io/name: decoy-operator
+  ports:
+  - name: https
+    port: 443
+    targetPort: 9443

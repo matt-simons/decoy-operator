@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: decoy-operator-metrics
+  namespace: decoy-system
+  annotations:
+    # service-ca issues the metrics endpoint's certificate.
+    service.beta.openshift.io/serving-cert-secret-name: decoy-operator-metrics-tls
+  labels:
+    app.kubernetes.io/name: decoy-operator
+spec:
+  selector:
+    app.kubernetes.io/name: decoy-operator
+  ports:
+  - name: metrics
+    port: 8443
+    targetPort: 8443

@@ -1,0 +1,49 @@
+# Builds the documentation site and publishes it to GitHub Pages.
+# One-time setup: repository Settings -> Pages -> Source: GitHub Actions.
+name: docs
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [docs/**, mkdocs.yml, hack/docs-requirements.txt, hack/gen-reference-docs.py, api/**, cmd/**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v5
+    - uses: actions/setup-go@v6
+      with: {go-version-file: go.mod}
+    - uses: actions/setup-python@v6
+      with: {python-version: "3.13"}
+    - name: Reference pages and strict build (fails on broken links)
+      run: make docs-build
+    - name: Reference pages are committed
+      run: git diff --exit-code docs/operator/reference
+    - uses: actions/configure-pages@v5
+      if: github.event_name != 'pull_request'
+    - uses: actions/upload-pages-artifact@v4
+      if: github.event_name != 'pull_request'
+      with: {path: site}
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    - id: deployment
+      uses: actions/deploy-pages@v4

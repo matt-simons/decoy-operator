@@ -1,0 +1,15 @@
+# decoy-operator on kind: the injection install, the local image, and Rulesfile
+# output into the falco-operator instance in falco-audit.
+resources:
+- ../../../config/injection
+- ../../../config/honey
+- evidence-store.yaml
+components:
+- ../../../config/collector
+images:
+- name: decoy-operator
+  newName: localhost/decoy-operator
+  newTag: dev
+patches:
+- path: deployment-patch.yaml
+- path: honey-patch.yaml

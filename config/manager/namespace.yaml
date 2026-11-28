@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: decoy-system
+  labels:
+    # The operator needs no privileges: it runs under OpenShift's default
+    # restricted-v2 SCC and passes the restricted pod security profile.
+    pod-security.kubernetes.io/enforce: restricted

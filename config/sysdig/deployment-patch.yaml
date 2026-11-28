@@ -1,0 +1,4 @@
+# Adds --sysdig-url: the operator keeps the decoy rules in Sysdig Secure.
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --sysdig-url=https://secure.sysdig.com   # your region, e.g. https://eu1.app.sysdig.com

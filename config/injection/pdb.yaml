@@ -1,0 +1,12 @@
+# Keep at least one replica serving the webhook and alert receiver during
+# node drains.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: decoy-operator
+  namespace: decoy-system
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: decoy-operator

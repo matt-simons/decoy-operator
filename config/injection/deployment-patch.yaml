@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: decoy-operator
+  namespace: decoy-system
+spec:
+  # Two replicas so pods keep getting decoys during a restart or drain.
+  replicas: 2
+  template:
+    spec:
+      containers:
+      - name: manager
+        args:
+        - --leader-elect
+        - --enable-pod-injection
+        ports:
+        - name: webhook
+          containerPort: 9443
+        volumeMounts:
+        - name: webhook-tls
+          mountPath: /tmp/k8s-webhook-server/serving-certs
+          readOnly: true
+      volumes:
+      - name: webhook-tls
+        secret:
+          secretName: decoy-operator-webhook-tls

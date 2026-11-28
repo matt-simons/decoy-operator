@@ -1,0 +1,21 @@
+# Where the kind collector puts archives: the SeaweedFS store in
+# hack/kind/s3.yaml, with the write-only identity.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: decoy-evidence-store
+  namespace: decoy-collector
+data:
+  S3_ENDPOINT: http://s3.decoy-s3.svc:8333
+  S3_BUCKET: evidence
+  S3_REGION: us-east-1
+  CLUSTER_NAME: kind-decoy
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: decoy-evidence-credentials
+  namespace: decoy-collector
+stringData:
+  AWS_ACCESS_KEY_ID: collector
+  AWS_SECRET_ACCESS_KEY: collector-secret-key

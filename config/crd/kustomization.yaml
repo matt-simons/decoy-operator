@@ -1,0 +1,4 @@
+resources:
+- decoy.mattsimons.dev_decoypolicies.yaml
+- decoy.mattsimons.dev_honeyendpoints.yaml
+- decoy.mattsimons.dev_evidencecaptures.yaml

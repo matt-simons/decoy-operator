@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: decoy-operator
+  namespace: decoy-system
+spec:
+  template:
+    spec:
+      containers:
+      - name: manager
+        args:
+        - --leader-elect
+        - --enable-pod-injection
+        - --metrics-cert-dir=/etc/metrics-certs
+        - --alert-receiver
+        - --honey-namespace=decoy-honey
+        # Uncomment for falco-operator managed Falco:
+        # - --falco-audit-namespace=falco-audit
+        # - --falco-syscall-namespace=falco

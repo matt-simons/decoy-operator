@@ -1,0 +1,124 @@
+# A plugin-only Falco (managed by falco-operator) on every control-plane
+# node, reading that node's API server audit logs: the decoy credential,
+# Secret and Secret-list rules. As on OpenShift, each API server writes its
+# own log file; the audit forwarder (`manager audit-forwarder`) follows all
+# of them and feeds them to the k8saudit plugin, which listens on localhost
+# only. For the syscall instance (file-read rule) see falco-syscall.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: falco-audit
+---
+apiVersion: instance.falcosecurity.dev/v1alpha1
+kind: Falco
+metadata:
+  name: falco
+  namespace: falco-audit
+spec:
+  type: DaemonSet
+  podTemplateSpec:
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      # The e2e test removes Falco from one node by labelling it, to show the
+      # heartbeat notices an unwatched API server.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - {key: decoy-e2e/no-falco, operator: DoesNotExist}
+      containers:
+      # Rootless podman (kind on a workstation) only exposes host paths
+      # read-only; mount them that way. Not needed on a real cluster.
+      - name: falco
+        volumeMounts:
+        - {name: lib-modules, mountPath: /host/lib/modules, readOnly: true}
+        - {name: sys-fs, mountPath: /sys/module, readOnly: true}
+        - {name: proc-fs, mountPath: /host/proc, readOnly: true}
+        - {name: docker-socket, mountPath: /host/var/run/, readOnly: true}
+        # CA bundle for verifying the decoy operator's alert receiver.
+        - {name: decoy-ca, mountPath: /etc/decoy-ca, readOnly: true}
+      - name: audit-forwarder
+        image: localhost/decoy-operator:dev
+        imagePullPolicy: IfNotPresent
+        args:
+        - audit-forwarder
+        - --file=/audit/kube-apiserver.log
+        # Stands in for OpenShift's openshift-apiserver and oauth-apiserver
+        # logs; the e2e test writes to it.
+        - --file=/audit/openshift-apiserver.log
+        - --url=http://127.0.0.1:9765/k8s-audit
+        - --state=/var/lib/decoy-audit-forwarder/positions.json
+        securityContext:
+          # The audit logs are root-only files.
+          runAsUser: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: ["ALL"]}
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        volumeMounts:
+        - {name: audit-logs, mountPath: /audit, readOnly: true}
+        - {name: forwarder-state, mountPath: /var/lib/decoy-audit-forwarder}
+      volumes:
+      - name: decoy-ca
+        configMap: {name: decoy-ca}
+      - name: audit-logs
+        hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}
+      - name: forwarder-state
+        emptyDir: {}
+---
+apiVersion: artifact.falcosecurity.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: k8saudit
+  namespace: falco-audit
+spec:
+  ociArtifact:
+    image:
+      repository: falcosecurity/plugins/plugin/k8saudit
+      tag: latest
+    registry:
+      name: ghcr.io
+  config:
+    name: k8saudit
+    # Localhost only: nothing else may post audit events.
+    openParams: "http://127.0.0.1:9765/k8s-audit"
+---
+# Plugins only: this instance reads audit events, not system calls (and
+# rootless kind can't load the syscall probe anyway).
+apiVersion: artifact.falcosecurity.dev/v1alpha1
+kind: Config
+metadata:
+  name: audit-only
+  namespace: falco-audit
+spec:
+  priority: 1
+  config:
+    engine:
+      kind: nodriver
+---
+# The json plugin reads raw audit-event fields. Needed for the source IP:
+# k8saudit's ka.sourceips reads the wrong JSON path (requestObject.rules[]
+# instead of the top-level sourceIPs), so it is always empty.
+apiVersion: artifact.falcosecurity.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: json
+  namespace: falco-audit
+spec:
+  ociArtifact:
+    image:
+      repository: falcosecurity/plugins/plugin/json
+      tag: latest
+    registry:
+      name: ghcr.io
+  config:
+    name: json

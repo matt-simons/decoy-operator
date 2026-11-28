@@ -1,0 +1,8 @@
+# The full install plus the pod-injection webhook:  oc apply -k config/injection
+resources:
+- ../default
+- service.yaml
+- mutating-webhook.yaml
+- pdb.yaml
+patches:
+- path: deployment-patch.yaml
