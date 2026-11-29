@@ -6,6 +6,7 @@ resources:
 - ../honey
 components:
 - ../monitoring
+# - ../grafana    # sample Grafana dashboards, for the Grafana dashboard sidecar
 # - ../sysdig     # Sysdig Secure rule sync and event intake
 # - ../collector             # evidence capture: a collector on every node
 # - ../collector-openshift   # ...and its SecurityContextConstraints

@@ -40,6 +40,64 @@ monitoring, with alert rules.
 A test fails the build if an alert references a metric the code doesn't
 define.
 
+## Grafana dashboards
+
+Two sample dashboards are in `config/grafana/dashboards`:
+
+| Dashboard | For | Shows |
+|---|---|---|
+| **decoy-operator / Overview** | Security teams | Whether detection works, decoys triggered, quarantined pods, capture failures, the self-test through each API server, policy conditions, notifications |
+| **decoy-operator / Pipeline** | Platform teams | The operator's own health: self-test misses and latency, alert queue, incident recording, notifications, per-pod tokens, the pod injection webhook's latency and errors, evidence captures, reconciles, API requests, memory and CPU |
+
+They query a Prometheus data source chosen in the dashboard, and the
+operator's namespace (`decoy-system` by default). Queries select the
+`service="decoy-operator-metrics"` label, which the ServiceMonitor in
+`config/monitoring` gives every series.
+
+**With the Grafana dashboard sidecar** (the Grafana Helm chart's
+`sidecar.dashboards`), add the component: it creates a ConfigMap labelled
+`grafana_dashboard: "1"`.
+
+```yaml
+components:
+- ../monitoring
+- ../grafana
+```
+
+**With the Grafana Operator** (v5), point a `GrafanaDashboard` at that
+ConfigMap, once per dashboard:
+
+```yaml
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: decoy-operator-overview
+  namespace: decoy-system
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana          # your Grafana instance's labels
+  folder: decoy-operator
+  configMapRef:
+    name: decoy-operator-dashboards
+    key: decoy-operator-overview.json
+```
+
+**Otherwise**, import the JSON files in Grafana (*Dashboards → New →
+Import*).
+
+On OpenShift, the console has its own dashboards, but not these: use a
+Grafana whose Prometheus data source is the cluster's Thanos Querier
+(`https://thanos-querier.openshift-monitoring.svc:9091`), queried with
+the token of a service account bound to the `cluster-monitoring-view`
+cluster role.
+
+!!! note "Samples"
+    The dashboards are a starting point, tested on Grafana 12. Adapt the
+    thresholds and layout to your environment. A test fails the build if a
+    dashboard uses a metric that doesn't exist, or if a metric is on no
+    dashboard.
+
 ## Metrics
 
 See the [metrics reference](../reference/metrics.md) for the full list.

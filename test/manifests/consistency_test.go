@@ -3,6 +3,7 @@
 package manifests
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -238,6 +239,62 @@ func TestMetricsReferenceListsEveryMetric(t *testing.T) {
 	for _, m := range regexp.MustCompile("`(decoy_[a-z_]+)`").FindAllStringSubmatch(page, -1) {
 		if !defined[m[1]] {
 			t.Errorf("docs/operator/reference/metrics.md documents %s, which no metric defines", m[1])
+		}
+	}
+}
+
+// The sample Grafana dashboards: every one is packaged, valid, and uses
+// only metrics that exist; between them they show every decoy metric.
+func TestGrafanaDashboards(t *testing.T) {
+	defined := metricNames(t)
+	files, err := filepath.Glob(filepath.Join(root, "config/grafana/dashboards/*.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no dashboards: %v", err)
+	}
+	kustomization := read(t, "config/grafana/kustomization.yaml")
+	shown := map[string]bool{}
+	uids := map[string]string{}
+	for _, f := range files {
+		name := filepath.Base(f)
+		if !strings.Contains(kustomization, "dashboards/"+name) {
+			t.Errorf("%s isn't in config/grafana/kustomization.yaml", name)
+		}
+		b, _ := os.ReadFile(f)
+		var d struct {
+			UID    string `json:"uid"`
+			Panels []struct {
+				Title   string `json:"title"`
+				ID      int    `json:"id"`
+				Targets []struct {
+					Expr string `json:"expr"`
+				} `json:"targets"`
+			} `json:"panels"`
+		}
+		if err := json.Unmarshal(b, &d); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if other, ok := uids[d.UID]; ok || d.UID == "" {
+			t.Errorf("%s: uid %q missing or also used by %s", name, d.UID, other)
+		}
+		uids[d.UID] = name
+		titles, ids := map[string]bool{}, map[int]bool{}
+		for _, p := range d.Panels {
+			if titles[p.Title] || ids[p.ID] {
+				t.Errorf("%s: panel %q (id %d) is not unique", name, p.Title, p.ID)
+			}
+			titles[p.Title], ids[p.ID] = true, true
+		}
+		for _, m := range regexp.MustCompile(`decoy_[a-z_]+`).FindAllString(string(b), -1) {
+			m = strings.TrimSuffix(m, "_bucket")
+			if !defined[m] {
+				t.Errorf("%s uses %s, which no metric defines", name, m)
+			}
+			shown[m] = true
+		}
+	}
+	for m := range defined {
+		if !shown[m] {
+			t.Errorf("no dashboard shows %s", m)
 		}
 	}
 }

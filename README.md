@@ -61,7 +61,8 @@ oc get decoypolicies,honeyendpoints
 `config/openshift` includes:
 - the operator, with the pod-injection webhook and the alert receiver;
 - the honey server;
-- metrics and alert rules (`config/monitoring`).
+- metrics and alert rules (`config/monitoring`), and sample Grafana
+  dashboards (`config/grafana`).
 
 Add `config/sysdig` for Sysdig Secure. `make undeploy` deletes policies and
 endpoints first, so the operator can clean up.
@@ -284,6 +285,11 @@ ServiceMonitor plus a dedicated scraper token.
 | `DecoyEvidenceCaptureFailed` | an evidence capture failed |
 
 A test fails if an alert references a metric that the code doesn't define.
+
+**Dashboards** (`config/grafana`): sample Grafana dashboards, *Overview*
+for security teams and *Pipeline* for the operator's own health, as a
+ConfigMap for the Grafana dashboard sidecar or JSON to import. See
+[Monitoring](docs/operator/features/monitoring.md#grafana-dashboards).
 
 ## Operations
 

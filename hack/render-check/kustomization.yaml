@@ -5,3 +5,4 @@ components:
 - ../../config/sysdig
 - ../../config/collector
 - ../../config/collector-openshift
+- ../../config/grafana

@@ -1,0 +1,21 @@
+# Sample Grafana dashboards, as ConfigMaps labelled for the Grafana
+# dashboard sidecar (the Grafana Helm chart's sidecar.dashboards). Add
+# to an install with:   components: [../monitoring, ../grafana]
+#
+# For the Grafana Operator, point a GrafanaDashboard at these ConfigMaps
+# instead: see docs/operator/features/monitoring.md.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+- name: decoy-operator-dashboards
+  namespace: decoy-system
+  files:
+  - dashboards/decoy-operator-overview.json
+  - dashboards/decoy-operator-pipeline.json
+  options:
+    disableNameSuffixHash: true
+    labels:
+      grafana_dashboard: "1"
+    annotations:
+      # The sidecar's folder annotation (sidecar.dashboards.folderAnnotation).
+      grafana_folder: decoy-operator
