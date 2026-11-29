@@ -181,7 +181,10 @@ func (r *DecoyPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		problems   []string
 		waiting    bool
 	)
-	targets, tooMany := withinPlacementBudget(&policy, targets, old)
+	targets, tooMany, err := r.withinBudgets(ctx, &policy, targets, old)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	if tooMany != "" {
 		problems = append(problems, tooMany)
 	}
@@ -249,7 +252,11 @@ func (r *DecoyPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if sysdigCond != nil {
 		conds = append(conds, *sysdigCond)
 	}
-	quarantined, err := r.quarantinedPods(ctx, placements)
+	quarantined, total, err := r.quarantinedPods(ctx, placements)
+	if err == nil {
+		// All of them, not just the 100 the status lists.
+		quarantinedPods.WithLabelValues(policy.Name).Set(float64(total))
+	}
 	if err != nil {
 		problems = append(problems, fmt.Sprintf("listing quarantined pods: %v", err))
 	}
@@ -352,22 +359,87 @@ func estimatePlacementBytes(policy *decoyv1.DecoyPolicy, old map[string]decoyv1.
 	if largest > 0 {
 		return largest
 	}
+	b, _ := json.Marshal(expectedPlacement(policy, ""))
+	return len(b)
+}
+
+// expectedPlacement is what placing the policy's decoys in a namespace
+// would record, with placeholder UIDs.
+func expectedPlacement(policy *decoyv1.DecoyPolicy, ns string) decoyv1.Placement {
 	uid := strings.Repeat("0", 36)
-	p := decoyv1.Placement{}
+	p := decoyv1.Placement{Namespace: ns}
 	for _, d := range policy.Spec.Secrets {
 		p.Objects = append(p.Objects, decoyv1.ObjectRef{Kind: kindSecret, Name: d.Name, UID: uid})
 	}
 	if sa := policy.Spec.ServiceAccount; sa != nil {
-		p.Username = decoy.Username("", sa.Name)
+		p.Username = decoy.Username(ns, sa.Name)
 		p.Objects = append(p.Objects,
 			decoyv1.ObjectRef{Kind: kindServiceAccount, Name: sa.Name, UID: uid},
-			decoyv1.ObjectRef{Kind: kindSecret, Name: decoy.TokenSecretName(sa.Name, string(policy.UID), ""), UID: uid})
+			decoyv1.ObjectRef{Kind: kindSecret, Name: decoy.TokenSecretName(sa.Name, string(policy.UID), ns), UID: uid})
 		for _, b := range sa.Baits {
-			p.Objects = append(p.Objects, decoyv1.ObjectRef{Kind: kindConfigMap, Name: b.Name, UID: uid})
+			kind := kindSecret
+			if b.Kind == decoyv1.BaitKindConfigMap {
+				kind = kindConfigMap
+			}
+			p.Objects = append(p.Objects, decoyv1.ObjectRef{Kind: kind, Name: b.Name, UID: uid})
 		}
 	}
-	b, _ := json.Marshal(p)
-	return len(b)
+	return p
+}
+
+// rulesBudget bounds the rendered Falco rules, which cover every
+// policy's namespaces and are written to a ConfigMap (1 MiB at most) and
+// Rulesfiles. At 120 to 140 bytes a namespace, that is about 7,000
+// namespaces across all policies. Policies reconciled at the same time
+// can overshoot it a little, within the margin to the ConfigMap's limit.
+const rulesBudget = 896 << 10
+
+// withinBudgets returns the namespaces to place decoys in: all of them
+// if both this policy's record and the rules for every policy stay
+// within their budgets. Otherwise no new namespace gets decoys, so none
+// is left unwatched, and the message says why.
+func (r *DecoyPolicyReconciler) withinBudgets(ctx context.Context, policy *decoyv1.DecoyPolicy, targets []string, old map[string]decoyv1.Placement) ([]string, string, error) {
+	if kept, msg := withinPlacementBudget(policy, targets, old); msg != "" {
+		return kept, msg, nil
+	}
+	var adding bool
+	next := policy.DeepCopy()
+	next.Status.Placements = nil
+	for _, ns := range targets {
+		p, ok := old[ns]
+		if !ok {
+			p, adding = expectedPlacement(policy, ns), true
+		}
+		next.Status.Placements = append(next.Status.Placements, p)
+	}
+	if !adding {
+		return targets, "", nil // nothing new to watch
+	}
+	var list decoyv1.DecoyPolicyList
+	if err := r.Client.List(ctx, &list); err != nil {
+		return nil, "", err
+	}
+	policies := []decoyv1.DecoyPolicy{*next}
+	for _, p := range list.Items {
+		if p.Name != policy.Name {
+			policies = append(policies, p)
+		}
+	}
+	rules, err := falco.Render(r.inventory(policies))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(rules) <= rulesBudget {
+		return targets, "", nil
+	}
+	var kept []string
+	for _, ns := range targets {
+		if _, ok := old[ns]; ok {
+			kept = append(kept, ns)
+		}
+	}
+	return kept, fmt.Sprintf("the decoy rules for every policy's namespaces would be %d KiB, over the %d KiB limit "+
+		"(about 7,000 namespaces with decoys across all policies): new namespaces get no decoys", len(rules)>>10, rulesBudget>>10), nil
 }
 
 // targetNamespaces returns the active namespaces the policy selects,
@@ -756,7 +828,6 @@ func (r *DecoyPolicyReconciler) updateStatus(ctx context.Context, policy *decoyv
 		}
 		cur.Status.Placements = placements
 		cur.Status.QuarantinedPods = quarantined
-		quarantinedPods.WithLabelValues(policy.Name).Set(float64(len(quarantined)))
 		cur.Status.ObservedGeneration = policy.Generation
 		for _, c := range conds {
 			meta.SetStatusCondition(&cur.Status.Conditions, c)
@@ -805,6 +876,16 @@ func (r *DecoyPolicyReconciler) syncRules(ctx context.Context, override *decoyv1
 		}
 	}
 
+	inv := r.inventory(policies)
+	falcoErr = r.syncRulesfiles(ctx, inv)
+	if r.Sysdig != nil {
+		r.sysdigErr, r.sysdigTried = r.syncSysdig(ctx, inv), true
+	}
+	return falcoErr, r.syncRulesConfigMap(ctx, inv)
+}
+
+// inventory is what the rules watch: every policy's decoys.
+func (r *DecoyPolicyReconciler) inventory(policies []decoyv1.DecoyPolicy) falco.Inventory {
 	inv := falco.Inventory{}
 	if r.HeartbeatUser != "" {
 		inv.Users = append(inv.Users, r.HeartbeatUser)
@@ -839,11 +920,7 @@ func (r *DecoyPolicyReconciler) syncRules(ctx context.Context, override *decoyv1
 			inv.ListExcludedPrefixes = append(inv.ListExcludedPrefixes, la.ExcludedUserPrefixes...)
 		}
 	}
-	falcoErr = r.syncRulesfiles(ctx, inv)
-	if r.Sysdig != nil {
-		r.sysdigErr, r.sysdigTried = r.syncSysdig(ctx, inv), true
-	}
-	return falcoErr, r.syncRulesConfigMap(ctx, inv)
+	return inv
 }
 
 func (r *DecoyPolicyReconciler) syncRulesConfigMap(ctx context.Context, inv falco.Inventory) error {
@@ -963,11 +1040,11 @@ var quarantinedPods = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 
 // quarantinedPods lists the pods the operator quarantined in the
 // policy's namespaces, so they are reported until someone deals with them.
-func (r *DecoyPolicyReconciler) quarantinedPods(ctx context.Context, placements []decoyv1.Placement) ([]decoyv1.QuarantinedPod, error) {
+func (r *DecoyPolicyReconciler) quarantinedPods(ctx context.Context, placements []decoyv1.Placement) ([]decoyv1.QuarantinedPod, int, error) {
 	var pods metav1.PartialObjectMetadataList
 	pods.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("PodList"))
 	if err := r.Reader.List(ctx, &pods, client.MatchingLabels{alerts.QuarantineLabel: "true"}); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	in := map[string]bool{}
 	for _, p := range placements {
@@ -993,10 +1070,11 @@ func (r *DecoyPolicyReconciler) quarantinedPods(ctx context.Context, placements 
 		out = append(out, q)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Pod < out[j].Pod })
+	total := len(out)
 	if len(out) > 100 {
 		out = out[:100]
 	}
-	return out, nil
+	return out, total, nil
 }
 
 var policyCondition = prometheus.NewGaugeVec(prometheus.GaugeOpts{

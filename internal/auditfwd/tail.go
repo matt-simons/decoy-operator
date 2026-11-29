@@ -31,6 +31,12 @@ type Tail struct {
 	// MaxLine is the longest line kept; longer lines are skipped (an audit
 	// event that large is a request body, never a decoy event).
 	MaxLine int
+	// MaxBatch bounds the bytes Poll returns at once, so a request stays
+	// within the plugin's limit (webhookMaxBatchSize, 12 MiB): at most
+	// MaxBatch plus one line.
+	MaxBatch int
+	// Skipped counts lines over MaxLine.
+	Skipped int
 
 	f       *os.File
 	r       *bufio.Reader
@@ -82,6 +88,9 @@ func (t *Tail) Open(pos *Position) error {
 }
 
 func (t *Tail) use(f *os.File, inode uint64, offset int64) {
+	if t.MaxBatch <= 0 {
+		t.MaxBatch = 7 << 20
+	}
 	if t.MaxLine <= 0 {
 		t.MaxLine = 4 << 20
 	}
@@ -148,19 +157,22 @@ func (t *Tail) Poll(max int) ([][]byte, error) {
 func (t *Tail) read(max int) ([][]byte, error) {
 	t.batchStart = t.offset
 	var lines [][]byte
-	for len(lines) < max {
+	size := 0
+	for len(lines) < max && size < t.MaxBatch {
 		chunk, err := t.r.ReadSlice('\n')
 		t.pending += int64(len(chunk))
 		if !t.skipping {
 			t.partial = append(t.partial, chunk...)
 			if len(t.partial) > t.MaxLine {
 				t.partial, t.skipping = nil, true
+				t.Skipped++
 			}
 		}
 		switch {
 		case err == nil: // a whole line
 			if !t.skipping && len(t.partial) > 1 {
 				lines = append(lines, append([]byte(nil), t.partial[:len(t.partial)-1]...))
+				size += len(t.partial)
 			}
 			t.offset += t.pending
 			t.pending, t.partial, t.skipping = 0, nil, false

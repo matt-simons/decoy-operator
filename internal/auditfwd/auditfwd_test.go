@@ -122,9 +122,10 @@ func TestTailResumesFromPosition(t *testing.T) {
 
 // falco is a k8saudit webhook endpoint that can be made to fail.
 type falco struct {
-	mu     sync.Mutex
-	events []string
-	fail   int
+	mu      sync.Mutex
+	events  []string
+	fail    int
+	largest int
 }
 
 func (f *falco) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +141,11 @@ func (f *falco) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, _ := io.ReadAll(r.Body)
+	f.largest = max(f.largest, len(b))
+	if len(b) > 12582912 { // k8saudit's default webhookMaxBatchSize
+		http.Error(w, "too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	var list struct {
 		Kind  string           `json:"kind"`
 		Items []map[string]any `json:"items"`
@@ -197,5 +203,37 @@ func TestForwarderAllFilesNoLossWhileFalcoIsDown(t *testing.T) {
 	}
 	if got := strings.Join(fc.events, ","); got != "k1,k2,k3,o1,o2,k4" {
 		t.Fatalf("after restart %q", got)
+	}
+}
+
+// Large events (request bodies logged by the audit policy): every
+// request stays within the plugin's limit, so none is refused for ever.
+func TestForwarderLargeEventsStayWithinTheRequestLimit(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "kube.log")
+	appendTo(t, log, "")
+	fc := &falco{}
+	srv := httptest.NewServer(fc)
+	defer srv.Close()
+	f := &Forwarder{Files: []string{log}, URL: srv.URL, StateFile: filepath.Join(dir, "state.json"),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := f.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pad := strings.Repeat("x", 3<<20)
+	var want []string
+	for i := range 12 {
+		id := fmt.Sprintf("big%d", i)
+		want = append(want, id)
+		appendTo(t, log, `{"kind":"Event","auditID":"`+id+`","requestObject":{"data":"`+pad+`"}}`+"\n")
+	}
+	if err := f.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(fc.events, ","); got != strings.Join(want, ",") {
+		t.Fatalf("forwarded %q", got)
+	}
+	if fc.largest > 12582912 {
+		t.Fatalf("largest request %d bytes", fc.largest)
 	}
 }

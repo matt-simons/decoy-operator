@@ -91,10 +91,24 @@ func (t *IssuedTracker) sweepPolicy(ctx context.Context, pol *decoyv1.DecoyPolic
 			baits[b.Name] = b
 		}
 	}
+	// Pods already recorded, with a token not yet due for renewal, need
+	// no more reads: only new pods and renewals cost an API call.
+	recorded, err := t.load(ctx, pol)
+	if err != nil {
+		return err
+	}
+	type podSecret struct{ uid, secret string }
+	known := map[podSecret][]string{}
+	for jti, e := range recorded {
+		k := podSecret{e.PodUID, e.Secret}
+		known[k] = append(known[k], jti)
+	}
 	found := map[string]decoy.Issued{}
 	for _, pl := range pol.Status.Placements {
 		var pods corev1.PodList
-		if err := t.Reader.List(ctx, &pods, client.InNamespace(pl.Namespace)); err != nil {
+		// From the API server's watch cache, not etcd.
+		if err := t.Reader.List(ctx, &pods, &client.ListOptions{Namespace: pl.Namespace,
+			Raw: &metav1.ListOptions{ResourceVersion: "0"}}); err != nil {
 			return err
 		}
 		for pi := range pods.Items {
@@ -105,6 +119,14 @@ func (t *IssuedTracker) sweepPolicy(ctx context.Context, pol *decoyv1.DecoyPolic
 				}
 				b, ok := perPodBait(baits, v.Secret.SecretName)
 				if !ok {
+					continue
+				}
+				if jtis := known[podSecret{string(pod.UID), v.Secret.SecretName}]; t.current(recorded, jtis) {
+					for _, jti := range jtis {
+						e := recorded[jti]
+						e.LastSeen = t.seen()
+						found[jti] = e
+					}
 					continue
 				}
 				if err := t.track(ctx, pol, pod, b, v.Secret.SecretName, found); err != nil {
@@ -145,8 +167,8 @@ func (t *IssuedTracker) track(ctx context.Context, pol *decoyv1.DecoyPolicy, pod
 		return nil
 	}
 	entry := decoy.Issued{Namespace: pod.Namespace, Pod: pod.Name, PodUID: string(pod.UID), Node: pod.Spec.NodeName,
-		Secret: name, Expires: claims.Expiry(), LastSeen: t.now().UTC()}
-	found[claims.JTI] = entry
+		Secret: name, Expires: claims.Expiry(), LastSeen: t.seen()}
+	add := map[string]decoy.Issued{claims.JTI: entry}
 
 	changed := false
 	// Tie the Secret to the pod, now that the pod's UID is known.
@@ -169,14 +191,64 @@ func (t *IssuedTracker) track(ctx context.Context, pol *decoyv1.DecoyPolicy, pod
 		sec.Data[key] = []byte(content)
 		e := entry
 		e.Expires = newClaims.Expiry()
-		found[newClaims.JTI] = e
+		add[newClaims.JTI] = e
 		changed = true
 		t.Log.Info("renewed per-pod decoy token", "pod", pod.Namespace+"/"+pod.Name)
 	}
 	if changed {
-		return t.Client.Update(ctx, &sec)
+		if err := t.Client.Update(ctx, &sec); err != nil {
+			return err
+		}
 	}
+	maps.Copy(found, add)
 	return nil
+}
+
+// current reports whether a pod's recorded tokens include one that
+// isn't due for renewal. A token is recorded only once its Secret is
+// tied to the pod, so there is nothing left to do.
+func (t *IssuedTracker) current(recorded map[string]decoy.Issued, jtis []string) bool {
+	for _, jti := range jtis {
+		if recorded[jti].Expires.Sub(t.now()) >= t.Lifetime/10 {
+			return true
+		}
+	}
+	return false
+}
+
+// seen is the time a pod was last seen, to the hour: the record is
+// rewritten when a pod first appears, not on every sweep.
+func (t *IssuedTracker) seen() time.Time { return t.now().UTC().Truncate(time.Hour) }
+
+// load reads every shard of a policy's record.
+func (t *IssuedTracker) load(ctx context.Context, pol *decoyv1.DecoyPolicy) (map[string]decoy.Issued, error) {
+	all := map[string]decoy.Issued{}
+	_, err := t.loadShards(ctx, pol, all)
+	return all, err
+}
+
+func (t *IssuedTracker) loadShards(ctx context.Context, pol *decoyv1.DecoyPolicy, all map[string]decoy.Issued) ([]*corev1.ConfigMap, error) {
+	shards := make([]*corev1.ConfigMap, decoy.IssuedShards)
+	for i := range shards {
+		var cm corev1.ConfigMap
+		err := t.Reader.Get(ctx, client.ObjectKey{Namespace: t.OperatorNamespace, Name: decoy.IssuedShardName(pol.Name, i)}, &cm)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		shards[i] = &cm
+		// Any shard may hold any token: shard 0 held them all before
+		// the record was split.
+		for jti, v := range cm.Data {
+			var e decoy.Issued
+			if json.Unmarshal([]byte(v), &e) == nil {
+				all[jti] = e
+			}
+		}
+	}
+	return shards, nil
 }
 
 func ownedBy(o metav1.Object, uid string) bool {
@@ -193,26 +265,10 @@ func ownedBy(o metav1.Object, uid string) bool {
 // decoy.IssuedShardBytes drops its oldest records first.
 func (t *IssuedTracker) record(ctx context.Context, pol *decoyv1.DecoyPolicy, found map[string]decoy.Issued) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		shards := make([]*corev1.ConfigMap, decoy.IssuedShards)
 		all := map[string]decoy.Issued{}
-		for i := range shards {
-			var cm corev1.ConfigMap
-			err := t.Reader.Get(ctx, client.ObjectKey{Namespace: t.OperatorNamespace, Name: decoy.IssuedShardName(pol.Name, i)}, &cm)
-			if apierrors.IsNotFound(err) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			shards[i] = &cm
-			// Any shard may hold any token: shard 0 held them all before
-			// the record was split.
-			for jti, v := range cm.Data {
-				var e decoy.Issued
-				if json.Unmarshal([]byte(v), &e) == nil {
-					all[jti] = e
-				}
-			}
+		shards, err := t.loadShards(ctx, pol, all)
+		if err != nil {
+			return err
 		}
 		for jti, e := range found {
 			all[jti] = e

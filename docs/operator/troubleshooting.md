@@ -41,6 +41,7 @@ decoy use would go unnoticed too.** Check the chain in order:
 | Message contains | Meaning | Fix |
 |---|---|---|
 | `more than one policy can track` | The policy selects more namespaces than its record can hold (about 1,500). Namespaces that already have decoys keep them; new ones get none | Split the namespaces across several policies, for example by a label |
+| `decoy rules for every policy's namespaces` | The rules that watch every policy's decoys would be too large (about 7,000 namespaces across all policies). Namespaces that already have decoys keep them; new ones get none | Narrow the policies to the namespaces that matter most; splitting policies doesn't help here |
 | `exists and was not created by this policy` | An object with a decoy's name already exists | Rename the bait, or delete the object if it's left over |
 | `waiting for Kubernetes to populate` | A new token Secret isn't filled in yet | Wait. If it persists, check that kube-controller-manager's token controller is running. |
 | `decoy token no longer authenticates` | The decoy SA was recreated, or the token revoked | Delete the token Secret; the operator creates a new one. The old planted copies are dead. |
@@ -104,6 +105,7 @@ reason:
 |---|---|
 | `decoy-allowed-identities` | Add the decoy service account to `allowedServiceAccounts` |
 | `context deadline exceeded` | The API server was slow during pod creation; the pod still has a (shared) decoy |
+| `exceeded quota` | The namespace's ResourceQuota limits the number of Secrets (`count/secrets`), and each pod's decoy is a Secret | Allow one more Secret per pod for each Secret bait, or set `perPodTokens: false` for that policy |
 | `no jti` | The cluster is older than Kubernetes 1.30; set `perPodTokens: false` |
 
 ## Honey paths aren't served

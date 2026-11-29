@@ -101,6 +101,8 @@ spec:
   config:
     name: k8saudit
     openParams: "http://127.0.0.1:9765/k8s-audit"   # localhost only
+    initConfig:
+      maxEventSize: 4194304   # 4 MiB; the default, 256 KiB, drops larger events
 ---
 apiVersion: artifact.falcosecurity.dev/v1alpha1
 kind: Plugin
@@ -131,7 +133,9 @@ The Falco pods need an SCC that allows host paths and `spc_t`, such as
   log isn't reaching Falco.
 - **Forwarder logs.** Once a minute the forwarder logs how many events it
   forwarded from each file. *"k8saudit endpoint unreachable; holding
-  position"* means Falco isn't accepting events.
+  position"* means Falco isn't accepting events. *"skipped audit events
+  over the size limit"* means events over 4 MiB were dropped: only
+  request bodies make events that large.
 
 ## Flags
 

@@ -31,7 +31,7 @@ REST client latencies) are exported as well.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `decoy_quarantined_pods` | gauge | `policy` | Pods quarantined by the operator that still exist |
+| `decoy_quarantined_pods` | gauge | `policy` | Pods quarantined by the operator that still exist (all of them; the policy's status lists up to 100) |
 | `decoy_perpod_tokens_total` | counter | `result` (`issued`, `failed`) | [Per-pod decoy tokens](../features/pod-injection.md#per-pod-tokens); `failed` means the pod got the shared bait |
 | `decoy_perpod_records_dropped_total` | counter | `policy` | Records of per-pod tokens dropped because the policy's record was full (about 40,000 tokens). A dropped token still raises alerts, but can't name its pod once the pod is gone. |
 | `decoy_evidence_captures_total` | counter | `phase` (`Succeeded`, `Failed`) | Finished [evidence captures](../features/evidence-capture.md) |

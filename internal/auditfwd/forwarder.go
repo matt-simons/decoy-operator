@@ -100,9 +100,6 @@ func (f *Forwarder) Step(ctx context.Context) error {
 			}
 			f.counts[t.Path] += len(lines)
 			f.state[t.Path] = t.Position()
-			if len(lines) < f.Batch {
-				break
-			}
 		}
 	}
 	if time.Since(f.saved) > time.Second {
@@ -194,6 +191,12 @@ func (f *Forwarder) Run(ctx context.Context) error {
 		case <-report.C:
 			f.Log.Info("forwarded", "events", f.counts)
 			f.counts = map[string]int{}
+			for _, t := range f.tails {
+				if t.Skipped > 0 {
+					f.Log.Warn("skipped audit events over the size limit", "file", t.Path, "events", t.Skipped, "limit", t.MaxLine)
+					t.Skipped = 0
+				}
+			}
 			continue
 		case <-time.After(wait):
 			continue

@@ -74,7 +74,8 @@ response: 'quarantined: NetworkPolicy, detached from ReplicaSet api-85b57888b'
   allows it only for the identities in `decoy-allowed-identities`.
 - **Falls back safely.** If a token can't be issued in time, the pod gets
   the shared bait, and `decoy_perpod_tokens_total{result="failed"}` counts
-  it.
+  it. Each pod's decoy is a Secret, so a ResourceQuota on the number of
+  Secrets in a namespace needs room for one per pod for each Secret bait.
 
 Requires Kubernetes 1.30 or later (OpenShift 4.17), for token IDs in audit
 events, and the [Falco integration](falco.md): Sysdig Secure rules don't

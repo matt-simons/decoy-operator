@@ -56,7 +56,11 @@ spec:
     that, namespaces that already have decoys keep them, new ones get none,
     and `Ready` is False with reason `TooManyNamespaces`. For a larger
     estate, split the namespaces across several policies, for example by a
-    label you already have. The detection rules have no such limit.
+    label you already have.
+
+    The detection rules cover every policy's namespaces together, and can
+    watch about 7,000 in all. Past that, new namespaces get no decoys
+    either, whichever policy selects them.
 
 **Kubeconfig contents:**
 - `--kubeconfig-server` sets the API server URL (default

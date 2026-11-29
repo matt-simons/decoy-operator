@@ -91,6 +91,9 @@ spec:
     name: k8saudit
     # Localhost only: nothing else may post audit events.
     openParams: "http://127.0.0.1:9765/k8s-audit"
+    # The forwarder passes events up to 4 MiB; the plugin's default drops
+    # any over 256 KiB.
+    initConfig: {maxEventSize: 4194304}
 ---
 # Plugins only: this instance reads audit events, not system calls (and
 # rootless kind can't load the syscall probe anyway).

@@ -64,11 +64,16 @@ func TestIssuedTracker(t *testing.T) {
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
 	_ = decoyv1.AddToScheme(s)
-	minted := 0
+	minted, secretReads := 0, 0
 	c := fake.NewClientBuilder().WithScheme(s).
 		WithObjects(pol, fresh, expiring, foreign, record,
 			podFor("web-1", "1", fresh), podFor("web-2", "2", expiring), podFor("app-3", "3", foreign)).
-		WithInterceptorFuncs(interceptor.Funcs{SubResourceCreate: func(ctx context.Context, c client.Client, sub string, obj, req client.Object, _ ...client.SubResourceCreateOption) error {
+		WithInterceptorFuncs(interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*corev1.Secret); ok {
+				secretReads++
+			}
+			return c.Get(ctx, key, obj, opts...)
+		}, SubResourceCreate: func(ctx context.Context, c client.Client, sub string, obj, req client.Object, _ ...client.SubResourceCreateOption) error {
 			minted++
 			req.(*authenticationv1.TokenRequest).Status.Token = jwt("renewed", decoySub, now.Add(90*24*time.Hour))
 			return nil
@@ -106,6 +111,25 @@ func TestIssuedTracker(t *testing.T) {
 	}
 	if _, ok := rec["foreign"]; ok {
 		t.Error("recorded a token that isn't a decoy's")
+	}
+
+	// The next sweep reads no Secret of a recorded pod (only the foreign
+	// one, which is never recorded), and renews nothing again.
+	secretReads = 0
+	tr.Sweep(context.Background())
+	if secretReads != 1 || minted != 1 {
+		t.Fatalf("second sweep read %d Secrets and minted %d tokens, want 1 and 1", secretReads, minted)
+	}
+	if got := readIssued(t, c, "p"); len(got) != len(rec) {
+		t.Fatalf("second sweep changed the record: %d entries, had %d", len(got), len(rec))
+	}
+
+	// 75 days on, web-1's recorded token is due for renewal: it is read
+	// and renewed. web-2's renewed token has 15 days left: left alone.
+	tr.Now = func() time.Time { return now.Add(75 * 24 * time.Hour) }
+	tr.Sweep(context.Background())
+	if minted != 2 || !strings.Contains(string(get(fresh).Data["token"]), jwt("renewed", decoySub, now.Add(90*24*time.Hour))) {
+		t.Fatalf("recorded token due for renewal not renewed (minted %d)", minted)
 	}
 }
 
