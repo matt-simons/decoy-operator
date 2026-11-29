@@ -100,7 +100,7 @@ type HoneyEndpointStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// Placement records the objects created (Ingress, Service,
-	// EndpointSlices), as for DecoyPolicy.
+	// EndpointSlices), as a Plant records its copies.
 	// +optional
 	Placement *Placement `json:"placement,omitempty"`
 	// +optional
@@ -142,6 +142,3 @@ type HoneyEndpointList struct {
 
 // IncidentList gives the incident recorder access to the incidents.
 func (h *HoneyEndpoint) IncidentList() *[]Incident { return &h.Status.Incidents }
-
-// IncidentList gives the incident recorder access to the incidents.
-func (p *DecoyPolicy) IncidentList() *[]Incident { return &p.Status.Incidents }

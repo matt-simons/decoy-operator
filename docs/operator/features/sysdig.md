@@ -48,7 +48,7 @@ The operator creates and updates, through the Sysdig Secure API:
   an hour, which repairs edits made in Sysdig.
 - **Token rotation.** The token is read from the `decoy-sysdig` Secret on
   every sync, so it can be rotated without a restart.
-- **Status.** Shown as `SysdigRulesSynced` on every DecoyPolicy.
+- **Status.** Shown as `SysdigRulesSynced` on every ClusterBait.
 
 !!! important "One manual step: add the rules to a runtime policy"
     Sysdig rules only fire once they are part of a runtime policy, and that

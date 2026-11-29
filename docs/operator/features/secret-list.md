@@ -10,11 +10,11 @@ So listing or watching Secrets in a namespace that holds decoys raises
 other alert. The alert fires even when the request is refused (403): the
 attempt alone is worth knowing about.
 
-It's **on by default** for every policy's namespaces.
+It's **on by default** for every namespace a bait is planted in.
 
 ```yaml
 apiVersion: decoy.mattsimons.dev/v1alpha1
-kind: DecoyPolicy
+kind: ClusterBait
 spec:
   secretListAlert:
     enabled: true          # default
@@ -42,14 +42,14 @@ These are always excluded:
 | `system:serviceaccount:kube-system:` | Kubernetes controllers |
 | `system:serviceaccount:openshift-` | OpenShift's own controllers |
 
-So are the operator itself and the policies' excluded readers.
+So are the operator itself and the baits' excluded readers.
 
 ## Cluster-wide lists
 
 `kubectl get secrets -A` lists every namespace at once. Many controllers
 watch Secrets cluster-wide, so alerting on these is off by default. With
 `clusterWide: true`, cluster-wide lists by identities that aren't excluded
-are recorded on that policy.
+are recorded on that bait.
 
 ## Response
 

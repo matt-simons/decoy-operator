@@ -48,8 +48,9 @@ credential they find and try it at machine speed (see
 
 ![The pieces: decoy-operator in decoy-system places decoys in your application namespace, gets alerts from Falco (fed by the audit forwarder on each control-plane node), Sysdig Secure or the honey server, and responds by quarantining the pod, having the collector capture evidence to S3, and notifying Slack or a webhook](assets/architecture.svg)
 
-1. **Place decoys**: credentials ([DecoyPolicy](operator/features/decoy-credentials.md)),
-   mounts in workloads ([pod injection](operator/features/pod-injection.md)),
+1. **Place decoys**: credentials ([baits](operator/features/decoy-credentials.md)),
+   planted as Secrets, ConfigMaps or mounts in workloads
+   ([pod injection](operator/features/pod-injection.md)),
    and decoy web paths ([HoneyEndpoint](operator/features/honey-endpoints.md)).
 2. **Write detection rules** for [Falco](operator/features/falco.md) and
    [Sysdig](operator/features/sysdig.md), kept current as decoys change.

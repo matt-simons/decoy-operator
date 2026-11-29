@@ -1,6 +1,7 @@
 # The decoy service account names the operator may mint tokens for.
 # Cluster admins own this list: the operator is blocked from changing it.
-# Comma-separated; every name here must also be used in a DecoyPolicy.
+# Comma-separated; every name here must also be the service account of a
+# ClusterBait (spec.kubernetesToken.serviceAccount.name).
 apiVersion: v1
 kind: ConfigMap
 metadata:

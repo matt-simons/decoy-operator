@@ -1,4 +1,5 @@
-// Package v1alpha1 contains the DecoyPolicy, HoneyEndpoint and EvidenceCapture APIs.
+// Package v1alpha1 contains the ClusterBait, Plant, ClusterPlant, HoneyEndpoint
+// and EvidenceCapture APIs.
 // +kubebuilder:object:generate=true
 // +groupName=decoy.mattsimons.dev
 package v1alpha1
@@ -21,8 +22,9 @@ var (
 )
 
 func addKnownTypes(s *runtime.Scheme) error {
-	s.AddKnownTypes(GroupVersion, &DecoyPolicy{}, &DecoyPolicyList{}, &HoneyEndpoint{}, &HoneyEndpointList{},
-		&EvidenceCapture{}, &EvidenceCaptureList{})
+	s.AddKnownTypes(GroupVersion,
+		&ClusterBait{}, &ClusterBaitList{}, &Plant{}, &PlantList{}, &ClusterPlant{}, &ClusterPlantList{},
+		&HoneyEndpoint{}, &HoneyEndpointList{}, &EvidenceCapture{}, &EvidenceCaptureList{})
 	metav1.AddToGroupVersion(s, GroupVersion)
 	return nil
 }

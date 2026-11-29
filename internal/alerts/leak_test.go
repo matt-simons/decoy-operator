@@ -18,19 +18,16 @@ import (
 
 const jti = "5b1c3f0e-0000-4000-8000-000000000001"
 
-// perPodFixture: the policy's decoy service account, a pod that mounts its
+// perPodFixture: the bait's decoy service account, a pod that mounts its
 // own copy of the bait, and quarantine on (exact attribution only).
 func perPodFixture(t *testing.T) (*fixture, *corev1.Pod) {
 	t.Helper()
 	f := newFixture(t)
 	ctx := context.Background()
-	var pol decoyv1.DecoyPolicy
+	var pol decoyv1.ClusterBait
 	if err := f.c.Get(ctx, client.ObjectKey{Name: "argocd-deployer"}, &pol); err != nil {
 		t.Fatal(err)
 	}
-	pol.Spec.ServiceAccount = &decoyv1.ServiceAccountDecoy{Name: "argocd-deployer",
-		Baits: []decoyv1.Bait{{Name: "argocd-deployer-kubeconfig"}}}
-	pol.Spec.PodInjection = &decoyv1.PodInjection{Mounts: []decoyv1.DecoyMount{{Name: "argocd-deployer-kubeconfig", MountPath: "/etc/argocd"}}}
 	pol.Spec.Response = &decoyv1.ResponseSpec{Quarantine: &decoyv1.QuarantineSpec{Enabled: true}}
 	if err := f.c.Update(ctx, &pol); err != nil {
 		t.Fatal(err)

@@ -227,7 +227,7 @@ func main() {
 		}
 	}
 
-	r := &controller.DecoyPolicyReconciler{
+	r := &controller.Core{
 		Client:             mgr.GetClient(),
 		Reader:             mgr.GetAPIReader(),
 		OperatorNamespace:  operatorNS,
@@ -259,7 +259,7 @@ func main() {
 	// Create the informers the webhook and receiver read at startup, on
 	// every replica: otherwise the first request on a non-leader replica
 	// would wait for an informer to be created and synced.
-	synced := &cacheSync{cache: mgr.GetCache(), objects: []client.Object{&decoyv1.DecoyPolicy{}}}
+	synced := &cacheSync{cache: mgr.GetCache(), objects: []client.Object{&decoyv1.ClusterBait{}, &decoyv1.Plant{}}}
 	if err := mgr.Add(synced); err != nil {
 		fail(setupLog.Error, err)
 	}
@@ -294,7 +294,7 @@ func main() {
 			OperatorNamespace: operatorNS,
 			Token:             token,
 			Reader:            rc,
-			Policies:          mgr.GetClient(), // informer cache: no API call per alert
+			Baits:             mgr.GetClient(), // informer cache: no API call per alert
 			Client:            rc,
 			Recorder:          mgr.GetEventRecorder("decoy-operator"),
 			Log:               ctrl.Log.WithName("alerts"),
@@ -362,10 +362,17 @@ func main() {
 	}
 	// Set up the controllers only now: which watches they register depends
 	// on the receiver and honey settings above.
-	if err := r.SetupWithManager(mgr); err != nil {
-		fail(setupLog.Error, err)
+	for _, c := range []interface{ SetupWithManager(ctrl.Manager) error }{
+		&controller.ClusterBaitReconciler{Core: r},
+		&controller.PlantReconciler{Core: r},
+		&controller.ClusterPlantReconciler{Core: r},
+		&controller.HoneyEndpointReconciler{Core: r},
+	} {
+		if err := c.SetupWithManager(mgr); err != nil {
+			fail(setupLog.Error, err)
+		}
 	}
-	if err := (&controller.HoneyEndpointReconciler{DecoyPolicyReconciler: r}).SetupWithManager(mgr); err != nil {
+	if err := mgr.Add(r.RulesWriter()); err != nil {
 		fail(setupLog.Error, err)
 	}
 	if enableInjection {

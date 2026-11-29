@@ -85,7 +85,8 @@ rules:
 - apiGroups:
   - decoy.mattsimons.dev
   resources:
-  - decoypolicies
+  - clusterbaits
+  - clusterplants
   - honeyendpoints
   verbs:
   - get
@@ -96,16 +97,19 @@ rules:
 - apiGroups:
   - decoy.mattsimons.dev
   resources:
-  - decoypolicies/finalizers
+  - clusterbaits/finalizers
   - honeyendpoints/finalizers
+  - plants/finalizers
   verbs:
   - update
 - apiGroups:
   - decoy.mattsimons.dev
   resources:
-  - decoypolicies/status
+  - clusterbaits/status
+  - clusterplants/status
   - evidencecaptures/status
   - honeyendpoints/status
+  - plants/status
   verbs:
   - get
   - patch
@@ -118,6 +122,18 @@ rules:
   - create
   - get
   - list
+  - watch
+- apiGroups:
+  - decoy.mattsimons.dev
+  resources:
+  - plants
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - discovery.k8s.io

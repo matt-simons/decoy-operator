@@ -34,7 +34,7 @@ func evidenceFixture(t *testing.T, ec *decoyv1.EvidenceCapture) (*EvidenceReport
 func capture(created time.Time) *decoyv1.EvidenceCapture {
 	return &decoyv1.EvidenceCapture{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "decoy-system", Name: "web-1-6f1c2d3e", CreationTimestamp: metav1.NewTime(created)},
-		Spec: decoyv1.EvidenceCaptureSpec{NodeName: "worker-1", Source: "DecoyPolicy/p",
+		Spec: decoyv1.EvidenceCaptureSpec{NodeName: "worker-1", Source: "ClusterBait/p",
 			Pod: decoyv1.CapturedPod{Namespace: "shop", Name: "web-1", UID: "6f1c2d3e-x"}},
 	}
 }

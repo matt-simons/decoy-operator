@@ -25,7 +25,7 @@ sequenceDiagram
   F->>R: "Decoy Kubernetes Credential Used"
   R->>R: nonce recorded (decoy-heartbeat ConfigMap)<br/>not an incident
   L->>L: nonce seen within timeout?
-  L->>L: DetectionVerified on every policy
+  L->>L: DetectionVerified on every bait
 ```
 
 1. The leader makes an API request as its own decoy identity,

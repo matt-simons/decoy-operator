@@ -2,4 +2,5 @@ resources:
 - service_account.yaml
 - role.yaml
 - role_binding.yaml
+- user_roles.yaml
 - leader_election_role.yaml

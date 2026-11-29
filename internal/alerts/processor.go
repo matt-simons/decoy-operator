@@ -38,7 +38,8 @@ type Item struct {
 
 // TraceFunc turns an item into an incident: it attributes it to a
 // workload, quarantines if configured, and emits Events. It returns the
-// incident and the names of the policies to record it on. It runs once per
+// incident and the targets (ClusterBait/<name>, HoneyEndpoint/<name>) to
+// record it on. It runs once per
 // incident, not once per alert.
 type TraceFunc func(context.Context, Item) (decoyv1.Incident, []string, error)
 
@@ -49,9 +50,9 @@ type entry struct {
 	count   int32
 	last    time.Time
 
-	traced   bool
-	inc      decoyv1.Incident
-	policies []string
+	traced  bool
+	inc     decoyv1.Incident
+	targets []string
 
 	writtenCount int32
 }
@@ -63,12 +64,12 @@ type entry struct {
 //     only increments a counter. New activity goes onto a bounded queue;
 //     when that is full the item is dropped and counted.
 //   - A few workers trace each new incident once.
-//   - One flusher writes each policy's new and updated incidents in a
+//   - One flusher writes each target's new and updated incidents in a
 //     single status update every FlushInterval, so concurrent alerts never
 //     race each other on the status.
 type Processor struct {
 	Trace TraceFunc
-	// Client reads and writes DecoyPolicy status.
+	// Client reads and writes ClusterBait and HoneyEndpoint status.
 	Client        client.Client
 	Log           logr.Logger
 	QueueSize     int
@@ -185,7 +186,7 @@ func ruleOf(it Item) string {
 }
 
 func (p *Processor) process(ctx context.Context, it Item) {
-	inc, policies, err := p.Trace(ctx, it)
+	inc, targets, err := p.Trace(ctx, it)
 	if err != nil {
 		// Keep the entry: repeats keep merging into it rather than each
 		// retrying an expensive trace against a struggling API server.
@@ -194,11 +195,11 @@ func (p *Processor) process(ctx context.Context, it Item) {
 	}
 	p.mu.Lock()
 	inc.ID = it.e.id
-	it.e.inc, it.e.policies, it.e.traced = inc, policies, true
+	it.e.inc, it.e.targets, it.e.traced = inc, targets, true
 	p.mu.Unlock()
-	if p.OnNew != nil && len(policies) > 0 {
+	if p.OnNew != nil && len(targets) > 0 {
 		inc.Count = 1
-		p.OnNew(inc, policies)
+		p.OnNew(inc, targets)
 	}
 }
 
@@ -210,12 +211,12 @@ type pending struct {
 }
 
 // Flush writes all new and updated incidents, one status update per
-// policy, and forgets incidents whose window has passed and that are fully
+// target, and forgets incidents whose window has passed and that are fully
 // written.
 func (p *Processor) Flush(ctx context.Context) {
 	p.init()
 	now := p.Now()
-	byPolicy := map[string][]pending{}
+	byTarget := map[string][]pending{}
 	p.mu.Lock()
 	for key, e := range p.entries {
 		if e.traced && e.count != e.writtenCount {
@@ -225,10 +226,10 @@ func (p *Processor) Flush(ctx context.Context) {
 				last := metav1.NewTime(e.last)
 				inc.LastSeen = &last
 			}
-			for _, pol := range e.policies {
-				byPolicy[pol] = append(byPolicy[pol], pending{e: e, inc: inc, count: e.count})
+			for _, t := range e.targets {
+				byTarget[t] = append(byTarget[t], pending{e: e, inc: inc, count: e.count})
 			}
-			if len(e.policies) == 0 {
+			if len(e.targets) == 0 {
 				e.writtenCount = e.count // nowhere to record it; it was logged
 			}
 		}
@@ -238,10 +239,10 @@ func (p *Processor) Flush(ctx context.Context) {
 	}
 	p.mu.Unlock()
 
-	for name, items := range byPolicy {
+	for name, items := range byTarget {
 		if err := p.write(ctx, name, items); err != nil {
 			flushErrors.Inc()
-			p.Log.Error(err, "recording incidents; will retry", "policy", name, "incidents", len(items))
+			p.Log.Error(err, "recording incidents; will retry", "target", name, "incidents", len(items))
 			continue
 		}
 		statusWrites.Inc()
@@ -255,13 +256,13 @@ func (p *Processor) Flush(ctx context.Context) {
 	}
 }
 
-// incidentHolder is a DecoyPolicy or HoneyEndpoint.
+// incidentHolder is a ClusterBait or HoneyEndpoint.
 type incidentHolder interface {
 	client.Object
 	IncidentList() *[]decoyv1.Incident
 }
 
-// Target names where an incident is recorded: "DecoyPolicy/<name>" or
+// Target names where an incident is recorded: "ClusterBait/<name>" or
 // "HoneyEndpoint/<name>".
 func Target(kind, name string) string { return kind + "/" + name }
 
@@ -271,8 +272,8 @@ func holderFor(target string) (incidentHolder, string, error) {
 		return nil, "", fmt.Errorf("bad incident target %q", target)
 	}
 	switch kind {
-	case "DecoyPolicy":
-		return &decoyv1.DecoyPolicy{}, name, nil
+	case "ClusterBait":
+		return &decoyv1.ClusterBait{}, name, nil
 	case "HoneyEndpoint":
 		return &decoyv1.HoneyEndpoint{}, name, nil
 	}
@@ -391,16 +392,36 @@ func (p *Processor) shutdown() {
 		}
 		break
 	}
-	p.Flush(ctx)
-	p.mu.Lock()
-	unwritten := 0
-	for _, e := range p.entries {
-		if e.traced && e.count != e.writtenCount && len(e.policies) > 0 {
-			unwritten++
+	// Keep trying until everything is written: a write can lose a run of
+	// conflicts (the new leader writing the same status as it starts), and
+	// what isn't written now is lost with this process.
+	for {
+		p.Flush(ctx)
+		if p.unwritten() == 0 || ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(shutdownRetry):
 		}
 	}
-	p.mu.Unlock()
-	p.Log.Info("alert processor stopped", "drainedFromQueue", n, "unwrittenIncidents", unwritten)
+	p.Log.Info("alert processor stopped", "drainedFromQueue", n, "unwrittenIncidents", p.unwritten())
+}
+
+// shutdownRetry spaces the final flushes.
+const shutdownRetry = 200 * time.Millisecond
+
+// unwritten counts incidents whose latest count isn't in status yet.
+func (p *Processor) unwritten() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, e := range p.entries {
+		if e.traced && e.count != e.writtenCount && len(e.targets) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // NeedLeaderElection is false: every replica receives alerts.

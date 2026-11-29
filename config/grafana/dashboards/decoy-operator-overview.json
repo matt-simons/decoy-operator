@@ -103,9 +103,9 @@
           "type": "prometheus",
           "uid": "${datasource}"
         },
-        "definition": "label_values(decoy_policy_condition, namespace)",
+        "definition": "label_values(decoy_condition, namespace)",
         "query": {
-          "query": "label_values(decoy_policy_condition, namespace)",
+          "query": "label_values(decoy_condition, namespace)",
           "refId": "ns",
           "qryType": 1
         },
@@ -414,14 +414,14 @@
     {
       "type": "stat",
       "title": "Not ready",
-      "description": "Policies and honey endpoints with a condition that is False. See the table below, and the troubleshooting guide.",
+      "description": "Baits and honey endpoints with a condition that is False. See the table below, and the troubleshooting guide.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "count(decoy_policy_condition{namespace=\"$namespace\", service=\"decoy-operator-metrics\", type=~\"Ready|AlertsProgrammed\"} == 0) or vector(0)",
+          "expr": "count(decoy_condition{namespace=\"$namespace\", service=\"decoy-operator-metrics\", type=~\"Ready|AlertsProgrammed|DetectionVerified\"} == 0) or vector(0)",
           "legendFormat": "__auto",
           "refId": "A",
           "instant": true,
@@ -640,16 +640,16 @@
     },
     {
       "type": "stat",
-      "title": "Quarantined pods by policy",
-      "description": "Pods isolated by each policy that still exist.",
+      "title": "Quarantined pods by bait",
+      "description": "Pods isolated over each bait that still exist.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (policy) (decoy_quarantined_pods{namespace=\"$namespace\", service=\"decoy-operator-metrics\"}) > 0",
-          "legendFormat": "{{policy}}",
+          "expr": "sum by (bait) (decoy_quarantined_pods{namespace=\"$namespace\", service=\"decoy-operator-metrics\"}) > 0",
+          "legendFormat": "{{bait}}",
           "refId": "A",
           "instant": true,
           "range": false
@@ -870,15 +870,15 @@
     },
     {
       "type": "table",
-      "title": "Policies and honey endpoints",
-      "description": "Each policy's conditions. Ready: every decoy is placed. AlertsProgrammed: the detection rules are loaded.",
+      "title": "Baits and honey endpoints",
+      "description": "Each bait's conditions. Ready: its identities and sources are in place. AlertsProgrammed: the detection rules are loaded. DetectionVerified: the self-test came back.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (policy, type) (decoy_policy_condition{namespace=\"$namespace\", service=\"decoy-operator-metrics\"})",
+          "expr": "max by (name, type) (decoy_condition{namespace=\"$namespace\", service=\"decoy-operator-metrics\"})",
           "legendFormat": "__auto",
           "refId": "A",
           "instant": true,
@@ -891,7 +891,7 @@
           "id": "groupingToMatrix",
           "options": {
             "columnField": "type",
-            "rowField": "policy",
+            "rowField": "name",
             "valueField": "Value",
             "emptyValue": "null"
           }
@@ -900,7 +900,7 @@
           "id": "organize",
           "options": {
             "renameByName": {
-              "policy\\type": "Policy"
+              "name\\type": "Name"
             }
           }
         }
@@ -946,7 +946,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Policy"
+              "options": "Name"
             },
             "properties": [
               {
@@ -971,7 +971,7 @@
         },
         "sortBy": [
           {
-            "displayName": "Policy",
+            "displayName": "Name",
             "desc": false
           }
         ]

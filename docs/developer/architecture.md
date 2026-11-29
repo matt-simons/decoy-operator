@@ -4,7 +4,10 @@
 
 | Component | Runs as | Leader only? | Role |
 |---|---|---|---|
-| `DecoyPolicy` controller | operator | yes | Places credential decoys; writes the rules (ConfigMap, Rulesfiles, Config, Sysdig); reports conditions and quarantined pods |
+| `ClusterBait` controller | operator | yes | Accepts baits; creates and keeps their decoy identities; checks token health; reports conditions and quarantined pods |
+| `Plant` controller | operator | yes | Places one copy of a bait where a Plant says, if the bait and the rules limit allow it |
+| `ClusterPlant` controller | operator | yes | Creates and corrects a Plant in each selected namespace |
+| Rules writer | operator | yes | Writes the rules (ConfigMap, Rulesfiles, Config, Sysdig) from every bait and Plant, gathering changes for 2s |
 | `HoneyEndpoint` controller | operator | yes | Places Ingress, Service and EndpointSlices; writes the honey server's configuration |
 | Pod-injection webhook | operator | no | Mutating admission for Pods |
 | Alert receivers | operator | no | `/falco/<token>`, `/honey/<token>`, `/sysdig/` on the webhook server |
@@ -25,15 +28,16 @@ leader; everything that serves traffic runs on both.
 
 | Path | Contents |
 |---|---|
-| `api/v1alpha1` | `DecoyPolicy`, `HoneyEndpoint` types and kubebuilder markers; `zz_generated.deepcopy.go` is generated |
+| `api/v1alpha1` | `ClusterBait`, `Plant`, `ClusterPlant`, `HoneyEndpoint`, `EvidenceCapture` types and kubebuilder markers; `zz_generated.deepcopy.go` is generated |
 | `cmd/main.go` | Flags, manager setup, wiring, lifecycle |
-| `internal/controller` | `DecoyPolicyReconciler` (`decoypolicy_controller.go`); `HoneyEndpointReconciler` (`honey.go`); falco-operator Rulesfiles and Config (`rulesfile.go`); ownership inventory (`inventory.go`) |
+| `internal/controller` | `Core`, shared object handling (`core.go`); one reconciler per kind (`clusterbait_controller.go`, `plant_controller.go`, `clusterplant_controller.go`, `honey.go`); the rules writer (`rules.go`); falco-operator Rulesfiles and Config (`rulesfile.go`); ownership inventory (`inventory.go`) |
+| `internal/catalog` | Every bait with its identities and placed Plants, as the rules, receiver, webhook and token sweep see them |
 | `internal/webhook` | `PodInjector` |
 | `internal/alerts` | Receivers (Falco, honey, Sysdig); `Processor` (queue, merge, flush); attribution; `Quarantiner`; metrics |
 | `internal/falco` | Renders the rules: the Sysdig and ConfigMap file, and the audit and syscall Rulesfiles |
 | `internal/honey` | Honey server; presets and templating |
 | `internal/auditfwd` | Audit log tailing (rotation, truncation, resume) and forwarding |
-| `internal/decoy` | Bait content, per-pod token parsing and naming |
+| `internal/decoy` | Copy content (kubeconfigs), per-pod token parsing and naming |
 | `internal/evidence` | Collector: finding a container's processes (`/proc/*/cgroup`) and overlay upper layer (`mountinfo`), archiving through `os.Root`, S3 upload, `manager evidence get` |
 | `internal/heartbeat` | The detection self-test |
 | `internal/notify` | Notifications |
@@ -52,17 +56,18 @@ leader; everything that serves traffic runs on both.
 
 ```mermaid
 sequenceDiagram
-  participant C as DecoyPolicy controller
+  participant P as Plant controller
+  participant B as ClusterBait controller
   participant A as kube-apiserver
   participant KCM as token controller
-  C->>A: get SA (by name, uncached)
-  C->>A: create SA (UID recorded)
-  C->>A: create token Secret (token-guard admits: identity allowed)
+  participant W as Rules writer
+  P->>A: Plant Accepted (bait's conditions, rules limit)
+  B->>A: create SA and token Secret in the namespace (token-guard admits: identity allowed)
   KCM-->>A: fill in token
-  C->>A: get token, TokenReview
-  C->>A: create baits (kubeconfig Secret, ConfigMap)
-  C->>A: inventory ConfigMap, then status (placements with UIDs)
-  C->>A: rules ConfigMap, Rulesfiles, Config, Sysdig
+  B->>A: TokenReview; inventory ConfigMap, then status (identities with UIDs)
+  P->>A: get token; create the copy (kubeconfig Secret or ConfigMap)
+  P->>A: annotation, then status (objects with UIDs)
+  W->>A: rules ConfigMap, Rulesfiles, Config, Sysdig (2s later)
 ```
 
 ### Handling an alert
@@ -79,7 +84,7 @@ sequenceDiagram
   P->>A: pods by IP, nodes (cached)
   P->>A: quarantine (isolation policy, pod label patch)
   P-->>P: OnNew: notify
-  P->>A: every 2s: one status update per policy
+  P->>A: every 2s: one status update per bait
 ```
 
 ### Capturing evidence
@@ -121,10 +126,13 @@ sequenceDiagram
 | Per-pod tokens outlive their Secrets | A token stolen before the pod died must still alert | `IssuedTracker` |
 | Issued-token record split across 16 ConfigMaps by a hash of the token ID, each capped at 900 KiB | One ConfigMap holds 1 MiB, about 3,000 records: ordinary rollout churn fills that within a token's 90-day lifetime. A lookup still reads one ConfigMap | `decoy.IssuedShard`, `IssuedTracker.record` |
 | Sweep skips pods already recorded, unless their token is due for renewal; pod lists from the watch cache (`resourceVersion=0`) | Reading every per-pod Secret every 2 minutes was about 85 reads a second at 10,000 pods. A token is recorded only once its Secret is tied to the pod, so a recorded pod has nothing left to do | `IssuedTracker.current` |
-| Check the rules for every policy before placing in a new namespace | The rules cover all policies' namespaces in one ConfigMap (1 MiB): splitting policies doesn't raise that limit, and a decoy the rules don't cover would go unwatched | `withinBudgets` |
+| Check the rules for every bait and Plant before placing a new copy | The rules cover everything in one ConfigMap (1 MiB), and a copy the rules don't cover would go unwatched | `rulesFit` |
+| Baits and plants, after External Secrets' shapes | What a decoy is (security's) and where it goes (often the app team's) are separate concerns; see the [design](design-baits-and-plants.md) | `api/v1alpha1` |
+| Identities belong to the bait and outlive its Plants | A copy stolen earlier must still raise the alarm; a bait can't be deleted while planted | `ClusterBaitReconciler.finalize` |
+| A Plant's record in an annotation as well as status | Survives a backup restore that drops status, without an inventory ConfigMap per Plant | `plantObjectsAnnotation` |
+| One rules writer, debounced | With thousands of Plants, writing the rules on every reconcile would be quadratic at startup | `rulesWriter` |
 | Forwarder batches capped at 7 MiB as well as 500 events | The plugin refuses requests over 12 MiB: a refused batch would be retried for ever | `Tail.MaxBatch` |
 | Forwarder skips and logs events over the plugin's `maxEventSize` (256 KiB), rather than raising it | The plugin drops larger events silently. falco-operator 0.5.0 can't raise it: it writes `initConfig` numbers as `4194304.0`, which the plugin rejects, and Falco won't start. Raising it also costs memory: the plugin SDK preallocates 128 events of that size | `--max-event-size` |
-| Refuse new namespaces past a size budget, keep existing ones | A placement record that can't be written leaves decoys the operator can't track or remove | `withinPlacementBudget` |
 | No decoy-mount inference for Secret reads and lists | The caller used its own identity, not the decoy | `traceAlert` |
 | Capture from the node, never `exec` | The container's binaries are the attacker's; `exec` would mean `pods/exec` on every workload | `internal/evidence` |
 | Capture the overlay upper layer, not the whole root | Exactly what changed since the image, and small | `Host.UpperDir` |

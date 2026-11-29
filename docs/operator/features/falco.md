@@ -109,7 +109,7 @@ reports it: Falco logs *"SSL peer certificate ... was not OK"* and
 
 ### Status
 
-`AlertsProgrammed` on every DecoyPolicy mirrors falco-operator's
+`AlertsProgrammed` on every ClusterBait mirrors falco-operator's
 `Programmed` and `DependenciesSatisfied` conditions on the Rulesfiles and
 the Config. The operator watches them, so the condition follows promptly.
 

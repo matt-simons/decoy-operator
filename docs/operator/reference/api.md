@@ -4,67 +4,50 @@
 
 Both kinds are cluster-scoped, in the API group `decoy.mattsimons.dev/v1alpha1`. Only cluster administrators should be able to read or write them: they list where every decoy is.
 
-## DecoyPolicy
+## ClusterBait
 
-DecoyPolicy places decoy credentials in namespaces.
+ClusterBait is a decoy credential that Plants put copies of in namespaces.
 
-Scope: Cluster. Short name: `dp`. `kubectl get decoypolicies`.
+Scope: Cluster. Short name: `cb`. `kubectl get clusterbaits`.
 
-### DecoyPolicy spec
+### ClusterBait spec
 
 | Field | Type | Description |
 |---|---|---|
-| `namespaceSelector` | LabelSelector ([docs](https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/label-selector/)) | NamespaceSelector selects more namespaces to place decoys in. |
-| `namespaces` | []string | Namespaces to place decoys in. <br>max items `200` |
-| `podInjection` | object | PodInjection mounts decoys into real workloads as they are created, through the operator's mutating webhook. Pods that already exist are not changed until they are recreated. |
-| `podInjection.mounts` | []object | <br>**required**, max items `20`, min items `1` |
-| `podInjection.mounts[].containers` | []string | Containers to mount into. Defaults to every (non-init) container. <br>max items `20` |
-| `podInjection.mounts[].mountPath` | string | MountPath is the directory to mount at, for example /etc/deploy. Pick a path the application never reads: any read of it raises an alert. <br>**required**, pattern `^/[^/].*$` |
-| `podInjection.mounts[].name` | string | Name of a bait in serviceAccount.baits, or of a Secret in secrets. <br>**required**, min length `1` |
-| `podInjection.mounts[].volumeName` | string | VolumeName is the name of the volume added to the pod. Defaults to Name. Choose something unremarkable. <br>pattern `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$` |
-| `podInjection.perPodTokens` | boolean | PerPodTokens gives each pod its own decoy token in mounted service-account baits (Secrets), instead of the namespace's shared one. Every token has its own ID in the audit log, so wherever a stolen token is used, even outside the cluster, the incident names the pod it was taken from (leakedFrom). Defaults to true. Needs Kubernetes 1.30 or later (OpenShift 4.17). |
-| `podInjection.podSelector` | LabelSelector ([docs](https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/label-selector/)) | PodSelector selects pods in this policy's namespaces. An empty selector ({}) selects every pod. <br>**required** |
-| `response` | object | Response is what the operator does automatically when a decoy from this policy is triggered. Needs the alert receiver. |
-| `response.capture` | object | CaptureSpec collects forensic evidence from the pod a decoy alert was traced to: the files its containers changed or added, their emptyDir volumes and their running processes, uploaded to object storage by the collector on the pod's node (an EvidenceCapture records each). The same checks as quarantine decide which pods qualify: only pods with one of this policy's decoys mounted, never pods in platform namespaces or on the host network. Requires the collector to be installed. |
+| `conditions` | []Condition ([metav1](https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/)) | Conditions limit which namespaces may plant this bait: a namespace may if it matches any condition. Empty: every namespace but the platform's own. <br>max items `20` |
+| `kubernetesToken` | object | KubernetesToken is the token of a decoy service account with no permissions. Any API request made with it is an intruder using a stolen credential. Copies are kubeconfig files (key "kubeconfig"), and every pod a Plant mounts it into gets its own token, so a stolen copy names the pod it was taken from. |
+| `kubernetesToken.serviceAccount` | object | DecoyServiceAccount is the decoy identity, created in each namespace the bait is planted in. It has no RoleBindings and never mounts its token into pods. <br>**required** |
+| `kubernetesToken.serviceAccount.metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
+| `kubernetesToken.serviceAccount.metadata.annotations` | map[string]string |  |
+| `kubernetesToken.serviceAccount.metadata.labels` | map[string]string |  |
+| `kubernetesToken.serviceAccount.name` | string | Name of the service account, for example "argocd-deployer". It must be in the decoy-allowed-identities ConfigMap, and no other bait may use it. <br>**required**, max length `253`, min length `1` |
+| `response` | object | Response is what the operator does automatically when a copy of this bait is touched. Needs the alert receiver. |
+| `response.capture` | object | CaptureSpec collects forensic evidence from the pod a decoy alert was traced to: the files its containers changed or added, their emptyDir volumes and their running processes, uploaded to object storage by the collector on the pod's node (an EvidenceCapture records each). The same checks as quarantine decide which pods qualify: only pods with one of this bait's copies mounted, never pods in platform namespaces or on the host network. Requires the collector to be installed. |
 | `response.capture.enabled` | boolean | <br>**required** |
 | `response.capture.includeInferred` | boolean | IncludeInferred also captures on "node-decoy-mount" attribution, not only on exact attribution. |
-| `response.quarantine` | object | QuarantineSpec isolates the pod a decoy alert was traced to. Only pods that have one of this policy's decoys mounted are quarantined, and never pods in platform namespaces or on the host network. The pod is left running for forensics; release it by removing the decoy.mattsimons.dev/quarantined label. |
+| `response.quarantine` | object | QuarantineSpec isolates the pod a decoy alert was traced to. Only pods that have one of this bait's copies mounted are quarantined, and never pods in platform namespaces or on the host network. The pod is left running for forensics; release it by removing the decoy.mattsimons.dev/quarantined label. |
 | `response.quarantine.detach` | boolean | Detach removes the pod from its ReplicaSet by dropping the labels the ReplicaSet selects on. The Deployment starts a clean replacement and Services stop sending traffic to the compromised pod. Pods owned by anything other than a ReplicaSet are isolated but not detached. <br>default `true` |
 | `response.quarantine.enabled` | boolean | <br>**required** |
 | `response.quarantine.includeInferred` | boolean | IncludeInferred also quarantines on "node-decoy-mount" attribution (the request came from a node's IP and this was the only pod there with the decoy mounted), not only on exact attribution. |
-| `secretListAlert` | object | SecretListAlert alerts when Secrets are listed or watched in this policy's namespaces. Listing returns every Secret's contents, decoys included, without naming them, so it is the usual way credentials are harvested. On by default. |
+| `secretListAlert` | object | SecretListAlert alerts when Secrets are listed or watched in the namespaces this bait is planted in. Listing returns every Secret's contents, decoys included, without naming them, so it is the usual way credentials are harvested. On by default. |
 | `secretListAlert.clusterWide` | boolean | ClusterWide also alerts on lists across all namespaces (kubectl get secrets -A) by identities that are not excluded. Off by default: many controllers watch Secrets cluster-wide. |
 | `secretListAlert.enabled` | boolean | Enabled defaults to true. |
 | `secretListAlert.excludedUserPrefixes` | []string | ExcludedUserPrefixes, in addition to the built-in ones: "system:kube-", "system:apiserver", "system:serviceaccount:kube-system:" and "system:serviceaccount:openshift-". <br>max items `50` |
 | `secretListAlert.excludedUsers` | []string | ExcludedUsers may list Secrets without an alert, as audit usernames, e.g. "system:serviceaccount:argocd:argocd-application-controller". <br>max items `100` |
-| `secrets` | []object | Secrets are decoy Secrets copied from sources you provide. <br>max items `20` |
-| `secrets[].metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
-| `secrets[].metadata.annotations` | map[string]string |  |
-| `secrets[].metadata.labels` | map[string]string |  |
-| `secrets[].name` | string | Name of the Secret created in each target namespace. <br>**required**, max length `253`, min length `1` |
-| `secrets[].sourceSecretName` | string | SourceSecretName names a Secret in the operator's namespace whose data is copied. <br>**required**, min length `1` |
-| `secrets[].type` | string | Type of the Secret created. <br>default `Opaque` |
-| `serviceAccount` | object | ServiceAccount is a decoy identity with planted tokens. |
-| `serviceAccount.baits` | []object | Baits are the objects the token is planted in. <br>**required**, max items `20`, min items `1` |
-| `serviceAccount.baits[].format` | enum: `Kubeconfig`, `Token` | Format of the credential. <br>default `Kubeconfig` |
-| `serviceAccount.baits[].key` | string | Key the credential is stored under. Defaults to "kubeconfig" for the Kubeconfig format and "token" for the Token format. |
-| `serviceAccount.baits[].kind` | enum: `Secret`, `ConfigMap` | Kind of object to create. <br>default `Secret` |
-| `serviceAccount.baits[].metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
-| `serviceAccount.baits[].metadata.annotations` | map[string]string |  |
-| `serviceAccount.baits[].metadata.labels` | map[string]string |  |
-| `serviceAccount.baits[].name` | string | Name of the bait object. Pick something an attacker would want, for example "argocd-deployer-kubeconfig". <br>**required**, max length `253`, min length `1` |
-| `serviceAccount.baits[].server` | string | Server overrides the API server URL written into a kubeconfig. Defaults to the operator's --kubeconfig-server flag. |
-| `serviceAccount.metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
-| `serviceAccount.metadata.annotations` | map[string]string |  |
-| `serviceAccount.metadata.labels` | map[string]string |  |
-| `serviceAccount.name` | string | Name of the decoy service account, for example "ci-deployer". <br>**required**, max length `253`, min length `1` |
+| `supplied` | object | Supplied is a credential you provide, for example keys for a cloud user with no permissions: copies are the keys of a Secret in the operator's namespace. Reads of the copies are detected; detecting use is up to whoever issued the credential. |
+| `supplied.secretName` | string | SecretName names a Secret in the operator's namespace whose data is copied. <br>**required**, min length `1` |
 
-### DecoyPolicy status
+### ClusterBait status
 
 | Field | Type | Description |
 |---|---|---|
 | `conditions` | []Condition ([metav1](https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/)) |  |
-| `incidents` | []object | Incidents are the most recent times a decoy was touched, newest first, as reported by Falco to the operator's alert receiver. <br>max items `50` |
+| `identities` | []object | Identities are the decoy identities created, one per namespace the bait is or was planted in. They stay while the bait exists, so copies stolen earlier still raise the alarm. Do not edit. |
+| `identities[].namespace` | string | <br>**required** |
+| `identities[].serviceAccountUID` | string | ServiceAccountUID and TokenSecretUID guard against touching a real object that later reuses the name. <br>**required** |
+| `identities[].tokenSecret` | string | TokenSecret is the name of the token Secret. <br>**required** |
+| `identities[].tokenSecretUID` | string |  |
+| `incidents` | []object | Incidents are the most recent times a copy was touched, newest first. <br>max items `50` |
 | `incidents[].attribution` | string | Attribution says how Pod was found: "falco" (the alert named the container), "pod-ip" (the request came from that pod's IP), "node-decoy-mount" (the request came from a node's IP and Pod is the only pod on that node with the decoy mounted: an inference, made when the network translates pod traffic to the node's address), "host-network" (a node or host-network pod), "outside-cluster" (no pod or node has that IP: the credential was taken and used elsewhere), or "unknown" (no source IP). <br>**required** |
 | `incidents[].container` | string |  |
 | `incidents[].count` | integer | Count of alerts merged into this incident. |
@@ -83,26 +66,81 @@ Scope: Cluster. Short name: `dp`. `kubectl get decoypolicies`.
 | `incidents[].time` | string | Time of the first alert. <br>**required** |
 | `incidents[].user` | string | User is who made the API request. |
 | `observedGeneration` | integer |  |
-| `placements` | []object |  |
-| `placements[].namespace` | string | <br>**required** |
-| `placements[].objects` | []object |  |
-| `placements[].objects[].kind` | string | <br>**required** |
-| `placements[].objects[].name` | string | <br>**required** |
-| `placements[].objects[].uid` | string | <br>**required** |
-| `placements[].username` | string | Username is the Kubernetes username of the decoy service account, as it appears in audit logs. |
-| `quarantinedPods` | []object | QuarantinedPods are pods in this policy's namespaces that the operator has quarantined and that still exist. They are left for forensics; release one by removing its decoy.mattsimons.dev/quarantined label, or delete it. <br>max items `100` |
+| `plants` | integer | Plants is how many Plants refer to this bait. |
+| `quarantinedPods` | []object | QuarantinedPods are pods the operator quarantined over this bait that still exist. Release one by removing its decoy.mattsimons.dev/quarantined label, or delete it. <br>max items `100` |
 | `quarantinedPods[].pod` | string | Pod as namespace/name. <br>**required** |
 | `quarantinedPods[].rule` | string | Rule that triggered the quarantine. |
 | `quarantinedPods[].since` | string | Since is when it was quarantined. |
 
-### DecoyPolicy validation rules
+### ClusterBait validation rules
+
+Enforced by the API server (CEL), in addition to the field constraints above:
+
+- `spec`: set exactly one generator: kubernetesToken or supplied
+- `conditions`: set namespaces or namespaceSelector
+
+## ClusterPlant
+
+ClusterPlant puts copies of a bait in many namespaces, by creating a Plant in each.
+
+Scope: Cluster. Short name: `cplant`. `kubectl get clusterplants`.
+
+### ClusterPlant spec
+
+| Field | Type | Description |
+|---|---|---|
+| `namespaceSelector` | LabelSelector ([docs](https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/label-selector/)) | NamespaceSelector selects more namespaces to plant in. |
+| `namespaces` | []string | Namespaces to plant in. <br>max items `200` |
+| `plantName` | string | PlantName is the name of the Plants created. Defaults to the ClusterPlant's name. <br>max length `253` |
+| `plantSpec` | object | PlantSpec is the spec of every Plant created. <br>**required** |
+| `plantSpec.baitRef` | object | BaitRef is the bait to plant. <br>**required** |
+| `plantSpec.baitRef.kind` | enum: `ClusterBait` | Kind of bait. <br>default `ClusterBait` |
+| `plantSpec.baitRef.name` | string | <br>**required**, min length `1` |
+| `plantSpec.configMap` | object | ConfigMap places the bait as a ConfigMap. Not for supplied baits, whose data may not be text. |
+| `plantSpec.configMap.metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
+| `plantSpec.configMap.metadata.annotations` | map[string]string |  |
+| `plantSpec.configMap.metadata.labels` | map[string]string |  |
+| `plantSpec.configMap.name` | string | Name of the object. Pick something an attacker would want, such as "argocd-deployer-kubeconfig". <br>**required**, max length `253`, min length `1` |
+| `plantSpec.pod` | object | Pod mounts the bait into pods as they are created, through the operator's webhook. Pods that already exist are not changed until they are recreated. |
+| `plantSpec.pod.containers` | []string | Containers to mount into. Defaults to every (non-init) container. <br>max items `20` |
+| `plantSpec.pod.metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
+| `plantSpec.pod.metadata.annotations` | map[string]string |  |
+| `plantSpec.pod.metadata.labels` | map[string]string |  |
+| `plantSpec.pod.mountPath` | string | MountPath is the directory to mount at, for example /etc/argocd. Pick a path the application never reads: any read raises an alert. <br>**required**, pattern `^/[^/].*$` |
+| `plantSpec.pod.secretName` | string | SecretName is the Secret that holds the copy pods share; pods that get their own copy mount "<secretName>-<suffix>". Defaults to the Plant's name. <br>max length `244` |
+| `plantSpec.pod.selector` | object | Selector selects pods in the namespace. An empty selector ({}) selects every pod. <br>**required** |
+| `plantSpec.pod.selector.matchExpressions` | []object | matchExpressions is a list of label selector requirements. The requirements are ANDed. |
+| `plantSpec.pod.selector.matchExpressions[].key` | string | key is the label key that the selector applies to. <br>**required** |
+| `plantSpec.pod.selector.matchExpressions[].operator` | string | operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist. <br>**required** |
+| `plantSpec.pod.selector.matchExpressions[].values` | []string | values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch. |
+| `plantSpec.pod.selector.matchLabels` | map[string]string | matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is "key", the operator is "In", and the values array contains only "value". The requirements are ANDed. |
+| `plantSpec.pod.volumeName` | string | VolumeName is the name of the volume added to the pod. Defaults to SecretName. Choose something unremarkable. <br>pattern `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$` |
+| `plantSpec.secret` | object | Secret places the bait as a Secret. |
+| `plantSpec.secret.metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
+| `plantSpec.secret.metadata.annotations` | map[string]string |  |
+| `plantSpec.secret.metadata.labels` | map[string]string |  |
+| `plantSpec.secret.name` | string | Name of the object. Pick something an attacker would want, such as "argocd-deployer-kubeconfig". <br>**required**, max length `253`, min length `1` |
+
+### ClusterPlant status
+
+| Field | Type | Description |
+|---|---|---|
+| `conditions` | []Condition ([metav1](https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/)) |  |
+| `failed` | integer | Failed counts all namespaces whose Plant isn't ready. |
+| `failedNamespaces` | []object | FailedNamespaces are the first namespaces whose Plant isn't ready, and why. Each Plant's status has the details. <br>max items `20` |
+| `failedNamespaces[].message` | string |  |
+| `failedNamespaces[].namespace` | string | <br>**required** |
+| `failedNamespaces[].reason` | string | <br>**required** |
+| `observedGeneration` | integer |  |
+| `provisioned` | integer | Provisioned counts namespaces whose Plant is ready. |
+
+### ClusterPlant validation rules
 
 Enforced by the API server (CEL), in addition to the field constraints above:
 
 - `spec`: set namespaces or namespaceSelector
-- `spec`: set serviceAccount or secrets
-- `spec`: every podInjection mount must name a bait in serviceAccount.baits or a Secret in secrets
-- `podInjection.mounts`: must not mount over the pod's real service account token
+- `plantSpec`: set exactly one location: pod, secret or configMap
+- `plantSpec.pod`: must not mount over the pod's real service account token
 
 ## EvidenceCapture
 
@@ -201,7 +239,7 @@ Scope: Cluster. Short name: `he`. `kubectl get honeyendpoints`.
 | `incidents[].time` | string | Time of the first alert. <br>**required** |
 | `incidents[].user` | string | User is who made the API request. |
 | `observedGeneration` | integer |  |
-| `placement` | object | Placement records the objects created (Ingress, Service, EndpointSlices), as for DecoyPolicy. |
+| `placement` | object | Placement records the objects created (Ingress, Service, EndpointSlices), as a Plant records its copies. |
 | `placement.namespace` | string | <br>**required** |
 | `placement.objects` | []object |  |
 | `placement.objects[].kind` | string | <br>**required** |
@@ -214,3 +252,59 @@ Scope: Cluster. Short name: `he`. `kubectl get honeyendpoints`.
 Enforced by the API server (CEL), in addition to the field constraints above:
 
 - `paths`: set exactly one of preset or content
+
+## Plant
+
+Plant puts a copy of a bait in its namespace: as a Secret, a ConfigMap, or mounted into pods.
+
+Scope: Namespaced. Short name: `plant`. `kubectl get plants`.
+
+### Plant spec
+
+| Field | Type | Description |
+|---|---|---|
+| `baitRef` | object | BaitRef is the bait to plant. <br>**required** |
+| `baitRef.kind` | enum: `ClusterBait` | Kind of bait. <br>default `ClusterBait` |
+| `baitRef.name` | string | <br>**required**, min length `1` |
+| `configMap` | object | ConfigMap places the bait as a ConfigMap. Not for supplied baits, whose data may not be text. |
+| `configMap.metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
+| `configMap.metadata.annotations` | map[string]string |  |
+| `configMap.metadata.labels` | map[string]string |  |
+| `configMap.name` | string | Name of the object. Pick something an attacker would want, such as "argocd-deployer-kubeconfig". <br>**required**, max length `253`, min length `1` |
+| `pod` | object | Pod mounts the bait into pods as they are created, through the operator's webhook. Pods that already exist are not changed until they are recreated. |
+| `pod.containers` | []string | Containers to mount into. Defaults to every (non-init) container. <br>max items `20` |
+| `pod.metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
+| `pod.metadata.annotations` | map[string]string |  |
+| `pod.metadata.labels` | map[string]string |  |
+| `pod.mountPath` | string | MountPath is the directory to mount at, for example /etc/argocd. Pick a path the application never reads: any read raises an alert. <br>**required**, pattern `^/[^/].*$` |
+| `pod.secretName` | string | SecretName is the Secret that holds the copy pods share; pods that get their own copy mount "<secretName>-<suffix>". Defaults to the Plant's name. <br>max length `244` |
+| `pod.selector` | object | Selector selects pods in the namespace. An empty selector ({}) selects every pod. <br>**required** |
+| `pod.selector.matchExpressions` | []object | matchExpressions is a list of label selector requirements. The requirements are ANDed. |
+| `pod.selector.matchExpressions[].key` | string | key is the label key that the selector applies to. <br>**required** |
+| `pod.selector.matchExpressions[].operator` | string | operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist. <br>**required** |
+| `pod.selector.matchExpressions[].values` | []string | values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch. |
+| `pod.selector.matchLabels` | map[string]string | matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is "key", the operator is "In", and the values array contains only "value". The requirements are ANDed. |
+| `pod.volumeName` | string | VolumeName is the name of the volume added to the pod. Defaults to SecretName. Choose something unremarkable. <br>pattern `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$` |
+| `secret` | object | Secret places the bait as a Secret. |
+| `secret.metadata` | object | ObjectMetaTemplate is metadata applied to a decoy object so it blends in with the real workloads in the namespace. Do not put anything here that reveals the object is a decoy. |
+| `secret.metadata.annotations` | map[string]string |  |
+| `secret.metadata.labels` | map[string]string |  |
+| `secret.name` | string | Name of the object. Pick something an attacker would want, such as "argocd-deployer-kubeconfig". <br>**required**, max length `253`, min length `1` |
+
+### Plant status
+
+| Field | Type | Description |
+|---|---|---|
+| `conditions` | []Condition ([metav1](https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/)) |  |
+| `objects` | []object | Objects are what the Plant created. Do not edit. |
+| `objects[].kind` | string | <br>**required** |
+| `objects[].name` | string | <br>**required** |
+| `objects[].uid` | string | <br>**required** |
+| `observedGeneration` | integer |  |
+
+### Plant validation rules
+
+Enforced by the API server (CEL), in addition to the field constraints above:
+
+- `spec`: set exactly one location: pod, secret or configMap
+- `pod`: must not mount over the pod's real service account token

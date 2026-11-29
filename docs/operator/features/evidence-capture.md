@@ -16,7 +16,7 @@ wasn't altered.
 
 ```yaml
 apiVersion: decoy.mattsimons.dev/v1alpha1
-kind: DecoyPolicy
+kind: ClusterBait
 spec:
   response:
     quarantine:
@@ -118,7 +118,7 @@ Then give it credentials, in one of two ways:
 The collector's size and time limits are flags: see
 [Command-line flags](../reference/flags.md#evidence-collector-manager-collector).
 
-### 3. Turn it on in a policy
+### 3. Turn it on in a bait
 
 Set `response.capture.enabled: true`, as above.
 
@@ -186,7 +186,7 @@ hold a deleted file, but its name shows what the attacker removed.
 ## Guards
 
 Captures follow the same rules as [quarantine](quarantine.md#guards):
-only pods with this policy's decoy mounted, checked on the live pod; exact
+only pods with a copy of this bait mounted, checked on the live pod; exact
 attribution unless `includeInferred: true`; never pods in platform
 namespaces or on the host network; never a pod created after the alert.
 A forged alert therefore can't make the operator copy an arbitrary

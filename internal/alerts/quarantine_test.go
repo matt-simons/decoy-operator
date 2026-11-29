@@ -17,12 +17,12 @@ import (
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
 )
 
-// enableQuarantine turns on the response in the fixture's policy and adds a
+// enableQuarantine turns on the response in the fixture's bait and adds a
 // Deployment-style pod owned by a ReplicaSet.
 func enableQuarantine(t *testing.T, f *fixture, q decoyv1.QuarantineSpec) *corev1.Pod {
 	t.Helper()
 	ctx := context.Background()
-	var pol decoyv1.DecoyPolicy
+	var pol decoyv1.ClusterBait
 	if err := f.c.Get(ctx, client.ObjectKey{Name: "argocd-deployer"}, &pol); err != nil {
 		t.Fatal(err)
 	}

@@ -69,7 +69,7 @@ nav:
       - Install on OpenShift: operator/install.md
       - Features:
           - operator/features/index.md
-          - Decoy credentials: operator/features/decoy-credentials.md
+          - Baits and plants: operator/features/decoy-credentials.md
           - Pod injection: operator/features/pod-injection.md
           - Honey endpoints: operator/features/honey-endpoints.md
           - Secret-list alert: operator/features/secret-list.md
@@ -94,6 +94,7 @@ nav:
   - Developer guide:
       - developer/index.md
       - Architecture: developer/architecture.md
+      - "Design: baits and plants": developer/design-baits-and-plants.md
       - Alert processing and bursts: developer/alert-processing.md
       - Lifecycle: developer/lifecycle.md
       - Local environment: developer/local-environment.md

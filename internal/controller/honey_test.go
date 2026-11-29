@@ -47,7 +47,7 @@ func honeyEndpoint() *decoyv1.HoneyEndpoint {
 
 func (e *env) reconcileHoney(name string) {
 	e.t.Helper()
-	hr := &HoneyEndpointReconciler{DecoyPolicyReconciler: e.r}
+	hr := &HoneyEndpointReconciler{Core: e.r}
 	if _, err := hr.Reconcile(e.ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: name}}); err != nil {
 		e.t.Fatalf("reconcile honey: %v", err)
 	}

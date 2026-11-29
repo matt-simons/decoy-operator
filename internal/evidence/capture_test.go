@@ -119,7 +119,7 @@ func readArchive(t *testing.T, b []byte) map[string]string {
 
 func spec() decoyv1.EvidenceCaptureSpec {
 	return decoyv1.EvidenceCaptureSpec{
-		NodeName: "node-a", Source: "DecoyPolicy/p", Rule: "Decoy Kubernetes Credential Used",
+		NodeName: "node-a", Source: "ClusterBait/p", Rule: "Decoy Kubernetes Credential Used",
 		Pod: decoyv1.CapturedPod{Namespace: "shop", Name: "web-1", UID: podUID},
 		Containers: []decoyv1.CapturedContainer{{
 			Name: "web", ContainerID: "cri-o://" + cid, WritableVolumes: []string{"/tmp", "/data"},

@@ -20,6 +20,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -129,19 +130,29 @@ func TestAgainstAPIServer(t *testing.T) {
 	// Policies take a moment to become active.
 	time.Sleep(2 * time.Second)
 
-	t.Run("CRD rejects a policy with no targets", func(t *testing.T) {
-		bad := &decoyv1.DecoyPolicy{
-			ObjectMeta: metav1.ObjectMeta{Name: "bad"},
-			Spec:       decoyv1.DecoyPolicySpec{ServiceAccount: &decoyv1.ServiceAccountDecoy{Name: "x", Baits: []decoyv1.Bait{{Name: "y"}}}},
-		}
-		err := admin.Create(ctx, bad)
-		if err == nil || !strings.Contains(err.Error(), "set namespaces or namespaceSelector") {
-			t.Fatalf("want CEL rejection, got %v", err)
+	t.Run("CRD rejects a bait without exactly one generator", func(t *testing.T) {
+		for name, spec := range map[string]decoyv1.ClusterBaitSpec{
+			"none": {},
+			"two": {KubernetesToken: &decoyv1.KubernetesTokenGenerator{ServiceAccount: decoyv1.DecoyServiceAccount{Name: "x"}},
+				Supplied: &decoyv1.SuppliedGenerator{SecretName: "y"}},
+		} {
+			bad := &decoyv1.ClusterBait{ObjectMeta: metav1.ObjectMeta{Name: "bad-" + name}, Spec: spec}
+			err := admin.Create(ctx, bad)
+			if err == nil || !strings.Contains(err.Error(), "set exactly one generator") {
+				t.Fatalf("%s: want CEL rejection, got %v", name, err)
+			}
 		}
 	})
 
-	t.Run("sample policies are accepted", func(t *testing.T) {
-		applyFile(t, ctx, admin, filepath.Join(root, "config", "samples", "decoypolicy.yaml"))
+	t.Run("samples are accepted", func(t *testing.T) {
+		applyFile(t, ctx, admin, filepath.Join(root, "config", "samples", "baits.yaml"))
+		// A decoy identity belongs to one bait: free it for the tests below.
+		for _, o := range []client.Object{&decoyv1.ClusterPlant{ObjectMeta: metav1.ObjectMeta{Name: "argocd-deployer"}},
+			&decoyv1.ClusterBait{ObjectMeta: metav1.ObjectMeta{Name: "argocd-deployer"}}} {
+			if err := admin.Delete(ctx, o); err != nil {
+				t.Fatal(err)
+			}
+		}
 		applyFile(t, ctx, admin, filepath.Join(root, "config", "samples", "honeyendpoints.yaml"))
 	})
 
@@ -158,16 +169,26 @@ func TestAgainstAPIServer(t *testing.T) {
 		}
 	})
 
-	t.Run("CRD rejects a mount that names no bait", func(t *testing.T) {
-		bad := &decoyv1.DecoyPolicy{
-			ObjectMeta: metav1.ObjectMeta{Name: "bad-mount"},
-			Spec: decoyv1.DecoyPolicySpec{
-				Namespaces:     []string{"team-a"},
-				ServiceAccount: &decoyv1.ServiceAccountDecoy{Name: "x", Baits: []decoyv1.Bait{{Name: "real-bait"}}},
-				PodInjection:   &decoyv1.PodInjection{Mounts: []decoyv1.DecoyMount{{Name: "typo", MountPath: "/etc/x"}}},
-			},
+	t.Run("CRD rejects a Plant without exactly one location", func(t *testing.T) {
+		ref := decoyv1.BaitRef{Name: "x"}
+		pod := &decoyv1.PodLocation{MountPath: "/etc/x"}
+		for name, spec := range map[string]decoyv1.PlantSpec{
+			"none": {BaitRef: ref},
+			"two":  {BaitRef: ref, Pod: pod, Secret: &decoyv1.ObjectLocation{Name: "y"}},
+		} {
+			bad := &decoyv1.Plant{ObjectMeta: metav1.ObjectMeta{Name: "bad-" + name, Namespace: "team-a"}, Spec: spec}
+			if err := admin.Create(ctx, bad); err == nil || !strings.Contains(err.Error(), "exactly one location") {
+				t.Fatalf("%s: want CEL rejection, got %v", name, err)
+			}
 		}
-		if err := admin.Create(ctx, bad); err == nil || !strings.Contains(err.Error(), "must name a bait") {
+		over := &decoyv1.Plant{ObjectMeta: metav1.ObjectMeta{Name: "bad-token-path", Namespace: "team-a"},
+			Spec: decoyv1.PlantSpec{BaitRef: ref, Pod: &decoyv1.PodLocation{MountPath: "/var/run/secrets/kubernetes.io/serviceaccount"}}}
+		if err := admin.Create(ctx, over); err == nil || !strings.Contains(err.Error(), "real service account token") {
+			t.Fatalf("want CEL rejection, got %v", err)
+		}
+		cp := &decoyv1.ClusterPlant{ObjectMeta: metav1.ObjectMeta{Name: "bad-targets"},
+			Spec: decoyv1.ClusterPlantSpec{PlantSpec: decoyv1.PlantSpec{BaitRef: ref, Pod: pod}}}
+		if err := admin.Create(ctx, cp); err == nil || !strings.Contains(err.Error(), "set namespaces or namespaceSelector") {
 			t.Fatalf("want CEL rejection, got %v", err)
 		}
 	})
@@ -300,34 +321,46 @@ func TestAgainstAPIServer(t *testing.T) {
 	})
 
 	t.Run("reconciles with only its ClusterRole", func(t *testing.T) {
-		policy := &decoyv1.DecoyPolicy{
+		bait := &decoyv1.ClusterBait{
 			ObjectMeta: metav1.ObjectMeta{Name: "envtest"},
-			Spec: decoyv1.DecoyPolicySpec{
-				Namespaces: []string{"team-a", "openshift-foo"},
-				ServiceAccount: &decoyv1.ServiceAccountDecoy{
-					Name:  "argocd-deployer",
-					Baits: []decoyv1.Bait{{Name: "argocd-deployer-kubeconfig", Kind: decoyv1.BaitKindSecret, Format: decoyv1.BaitFormatKubeconfig}},
-				},
-				PodInjection: &decoyv1.PodInjection{
-					PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tier": "frontend"}},
-					Mounts:      []decoyv1.DecoyMount{{Name: "argocd-deployer-kubeconfig", MountPath: "/etc/argocd", VolumeName: "argocd-config"}},
-				},
-			},
+			Spec: decoyv1.ClusterBaitSpec{KubernetesToken: &decoyv1.KubernetesTokenGenerator{
+				ServiceAccount: decoyv1.DecoyServiceAccount{Name: "argocd-deployer"}}},
 		}
-		if err := admin.Create(ctx, policy); err != nil {
-			t.Fatal(err)
+		podPlant := func(ns string) *decoyv1.Plant {
+			return &decoyv1.Plant{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: ns},
+				Spec: decoyv1.PlantSpec{BaitRef: decoyv1.BaitRef{Name: "envtest"}, Pod: &decoyv1.PodLocation{
+					Selector:  metav1.LabelSelector{MatchLabels: map[string]string{"tier": "frontend"}},
+					MountPath: "/etc/argocd", SecretName: "argocd-deployer-kubeconfig", VolumeName: "argocd-config"}}}
 		}
-		r := &controller.DecoyPolicyReconciler{
+		for _, o := range []client.Object{bait, podPlant("team-a"), podPlant("openshift-foo")} {
+			if err := admin.Create(ctx, o); err != nil {
+				t.Fatal(err)
+			}
+		}
+		core := &controller.Core{
 			Client: op, Reader: op,
 			OperatorNamespace: "decoy-system", OperatorUsername: operatorUser,
 			RulesConfigMapName: "decoy-falco-rules", KubeconfigServer: "https://api.test:6443",
 		}
-		req := ctrl.Request{NamespacedName: types.NamespacedName{Name: "envtest"}}
-		if _, err := r.Reconcile(ctx, req); err != nil {
-			t.Fatalf("first reconcile: %v", err)
+		rulesCtx, stopRules := context.WithCancel(ctx)
+		defer stopRules()
+		go func() { _ = core.RulesWriter().Start(rulesCtx) }()
+		settle := func() {
+			t.Helper()
+			for range 3 {
+				for _, ns := range []string{"team-a", "openshift-foo"} {
+					if _, err := (&controller.PlantReconciler{Core: core}).Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "web"}}); err != nil {
+						t.Fatalf("reconcile plant %s: %v", ns, err)
+					}
+				}
+				if _, err := (&controller.ClusterBaitReconciler{Core: core}).Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: "envtest"}}); err != nil {
+					t.Fatalf("reconcile bait: %v", err)
+				}
+			}
 		}
-		var p decoyv1.DecoyPolicy
-		if err := admin.Get(ctx, req.NamespacedName, &p); err != nil {
+		settle()
+		var p decoyv1.ClusterBait
+		if err := admin.Get(ctx, client.ObjectKey{Name: "envtest"}, &p); err != nil {
 			t.Fatal(err)
 		}
 		// Stand in for kube-controller-manager's tokens controller.
@@ -335,22 +368,29 @@ func TestAgainstAPIServer(t *testing.T) {
 			tokenName := decoy.TokenSecretName("argocd-deployer", string(p.UID), ns)
 			var tok corev1.Secret
 			if err := admin.Get(ctx, client.ObjectKey{Namespace: ns, Name: tokenName}, &tok); err != nil {
-				t.Fatalf("token secret not created: %v", err)
+				var pl decoyv1.Plant
+				_ = admin.Get(ctx, client.ObjectKey{Namespace: ns, Name: "web"}, &pl)
+				t.Fatalf("token secret not created: %v; bait %+v; plant %+v", err, p.Status.Conditions, pl.Status.Conditions)
 			}
 			tok.Data = map[string][]byte{"token": []byte("envtest-token")}
 			if err := admin.Update(ctx, &tok); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if _, err := r.Reconcile(ctx, req); err != nil {
-			t.Fatalf("second reconcile: %v", err)
+		settle()
+		var shared corev1.Secret
+		if err := admin.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "argocd-deployer-kubeconfig"}, &shared); err != nil {
+			t.Fatalf("shared copy not created: %v", err)
 		}
-		var bait corev1.Secret
-		if err := admin.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "argocd-deployer-kubeconfig"}, &bait); err != nil {
-			t.Fatalf("bait not created: %v", err)
+		if !strings.Contains(string(shared.Data["kubeconfig"]), "envtest-token") {
+			t.Fatal("the copy does not hold the token")
 		}
-		if !strings.Contains(string(bait.Data["kubeconfig"]), "envtest-token") {
-			t.Fatal("bait does not hold the token")
+		var refused decoyv1.Plant
+		if err := admin.Get(ctx, client.ObjectKey{Namespace: "openshift-foo", Name: "web"}, &refused); err != nil {
+			t.Fatal(err)
+		}
+		if c := meta.FindStatusCondition(refused.Status.Conditions, "Accepted"); c == nil || c.Status != metav1.ConditionFalse {
+			t.Fatalf("a Plant in a platform namespace: %+v", c)
 		}
 		// The API server calls the webhook for new pods.
 		newPod := func(ns, name, tier string) *corev1.Pod {
@@ -394,7 +434,7 @@ func TestAgainstAPIServer(t *testing.T) {
 		if err := admin.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: web.Spec.Volumes[0].Secret.SecretName}, &own); err != nil {
 			t.Fatal(err)
 		}
-		tok, ok := decoy.TokenFromBait(policy.Spec.ServiceAccount.Baits[0], own.Data)
+		tok, ok := decoy.TokenFromCopy(own.Data)
 		if !ok {
 			t.Fatalf("no token in %s", own.Name)
 		}
@@ -411,28 +451,39 @@ func TestAgainstAPIServer(t *testing.T) {
 			t.Fatalf("unselected pod was changed: %+v", db.Spec.Volumes)
 		}
 		// matchConditions keep the webhook away from platform namespaces,
-		// even though the policy targets this one.
+		// even though a Plant names this one.
 		if sys := newPod("openshift-foo", "web", "frontend"); len(sys.Spec.Volumes) != 0 {
 			t.Fatalf("platform-namespace pod was changed: %+v", sys.Spec.Volumes)
 		}
 
 		var rules corev1.ConfigMap
-		if err := admin.Get(ctx, client.ObjectKey{Namespace: "decoy-system", Name: "decoy-falco-rules"}, &rules); err != nil {
-			t.Fatal(err)
+		for range 100 { // the rules writer gathers changes for a moment
+			if admin.Get(ctx, client.ObjectKey{Namespace: "decoy-system", Name: "decoy-falco-rules"}, &rules) == nil &&
+				strings.Contains(rules.Data[controller.RulesKey], "system:serviceaccount:team-a:argocd-deployer") {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
 		if !strings.Contains(rules.Data[controller.RulesKey], "system:serviceaccount:team-a:argocd-deployer") {
 			t.Fatalf("rules missing decoy user:\n%s", rules.Data[controller.RulesKey])
 		}
 
-		// Deletion cleans up with the same permissions.
+		// Deletion cleans up with the same permissions: the Plants first
+		// (the bait waits for them), then the bait and its identities.
+		for _, ns := range []string{"team-a", "openshift-foo"} {
+			if err := admin.Delete(ctx, podPlant(ns)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := admin.Delete(ctx, &p); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.Reconcile(ctx, req); err != nil {
-			t.Fatalf("delete reconcile: %v", err)
+		settle()
+		if err := admin.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "argocd-deployer-kubeconfig"}, &shared); err == nil {
+			t.Fatal("copy not cleaned up")
 		}
-		if err := admin.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "argocd-deployer-kubeconfig"}, &bait); err == nil {
-			t.Fatal("bait not cleaned up")
+		if err := admin.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "argocd-deployer"}, &corev1.ServiceAccount{}); err == nil {
+			t.Fatal("identity not cleaned up")
 		}
 	})
 
@@ -457,7 +508,7 @@ func TestAgainstAPIServer(t *testing.T) {
 		ec := &decoyv1.EvidenceCapture{
 			ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name,
 				Labels: map[string]string{decoyv1.NodeLabel: decoyv1.NodeLabelValue("node-a")}},
-			Spec: decoyv1.EvidenceCaptureSpec{NodeName: "node-a", Source: "DecoyPolicy/p",
+			Spec: decoyv1.EvidenceCaptureSpec{NodeName: "node-a", Source: "ClusterBait/p",
 				Pod:        decoyv1.CapturedPod{Namespace: "team-a", Name: "web-1", UID: "6f1c2d3e-x"},
 				Containers: []decoyv1.CapturedContainer{{Name: "web", ContainerID: "cri-o://0123456789abcdef0123456789abcdef"}}},
 		}

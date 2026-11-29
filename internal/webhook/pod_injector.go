@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
+	"github.com/matt-simons/decoy-operator/internal/catalog"
 )
 
 // Path is where the injector is served.
@@ -30,13 +31,13 @@ const SkipAnnotation = "decoy.mattsimons.dev/skip"
 
 // PodInjector adds decoy volumes to new pods.
 //
-// It fails open: any doubt (a decode error, a missing placement, a clashing
+// It fails open: any doubt (a decode error, a missing copy, a clashing
 // mount path) means the pod is admitted unchanged. It never denies a pod.
 type PodInjector struct {
 	Client            client.Reader
 	Decoder           admission.Decoder
 	OperatorNamespace string
-	// Minter issues per-pod decoy tokens; nil mounts the shared baits.
+	// Minter issues per-pod decoy tokens; nil mounts the shared copies.
 	Minter *Minter
 }
 
@@ -56,27 +57,26 @@ func (p *PodInjector) Handle(ctx context.Context, req admission.Request) admissi
 		return admission.Allowed("")
 	}
 
-	var policies decoyv1.DecoyPolicyList
-	if err := p.Client.List(ctx, &policies); err != nil {
-		logger.Error(err, "list policies; admitting unchanged")
+	cat, err := catalog.Load(ctx, p.Client)
+	if err != nil {
+		logger.Error(err, "list baits and plants; admitting unchanged")
 		return admission.Allowed("")
 	}
-	sort.Slice(policies.Items, func(i, j int) bool { return policies.Items[i].Name < policies.Items[j].Name })
 
 	var issue IssueFunc
 	if p.Minter != nil && (req.DryRun == nil || !*req.DryRun) {
-		issue = func(pol *decoyv1.DecoyPolicy, b decoyv1.Bait) string {
-			name, err := p.Minter.Issue(ctx, pod, req.Namespace, pol, b)
+		issue = func(bait *decoyv1.ClusterBait, plant *decoyv1.Plant) string {
+			name, err := p.Minter.Issue(ctx, pod, req.Namespace, bait, plant)
 			if err != nil {
 				perPodIssued.WithLabelValues("failed").Inc()
-				logger.Error(err, "per-pod decoy token; mounting the shared bait instead", "bait", b.Name)
+				logger.Error(err, "per-pod decoy token; mounting the shared copy instead", "plant", plant.Name)
 				return ""
 			}
 			perPodIssued.WithLabelValues("issued").Inc()
 			return name
 		}
 	}
-	if !Inject(pod, req.Namespace, policies.Items, issue) {
+	if !Inject(pod, req.Namespace, cat, issue) {
 		return admission.Allowed("")
 	}
 	raw, err := json.Marshal(pod)
@@ -86,52 +86,46 @@ func (p *PodInjector) Handle(ctx context.Context, req admission.Request) admissi
 	return admission.PatchResponseFromRaw(req.Object.Raw, raw)
 }
 
-// IssueFunc creates a pod's own copy of a service-account bait and returns
-// its name, or "" to mount the shared bait.
-type IssueFunc func(pol *decoyv1.DecoyPolicy, b decoyv1.Bait) string
+// IssueFunc creates a pod's own copy of a bait and returns its name, or ""
+// to mount the shared copy.
+type IssueFunc func(bait *decoyv1.ClusterBait, plant *decoyv1.Plant) string
 
-// Inject adds every decoy mount that applies to pod and reports whether it
-// changed anything. issue, if set, gives the pod its own token in
-// service-account baits.
-func Inject(pod *corev1.Pod, namespace string, policies []decoyv1.DecoyPolicy, issue IssueFunc) bool {
+// Inject adds the mount of every pod Plant in the namespace whose selector
+// matches the pod, and reports whether it changed anything. issue, if
+// set, gives the pod its own copy of baits that support it.
+func Inject(pod *corev1.Pod, namespace string, cat *catalog.Catalog, issue IssueFunc) bool {
 	changed := false
-	for i := range policies {
-		pol := &policies[i]
-		inj := pol.Spec.PodInjection
-		if inj == nil || !pol.DeletionTimestamp.IsZero() {
+	for i := range cat.Baits {
+		b := &cat.Baits[i]
+		if !b.DeletionTimestamp.IsZero() {
 			continue
 		}
-		placement := placementFor(pol, namespace)
-		if placement == nil {
-			continue
-		}
-		sel, err := metav1.LabelSelectorAsSelector(&inj.PodSelector)
-		if err != nil || !sel.Matches(labels.Set(pod.Labels)) {
-			continue
-		}
-		for _, m := range inj.Mounts {
-			kind, ok := ResolveMount(pol, m.Name)
-			if !ok {
+		plants := b.PodPlants(namespace)
+		sort.Slice(plants, func(i, j int) bool { return plants[i].Name < plants[j].Name })
+		for _, plant := range plants {
+			sel, err := metav1.LabelSelectorAsSelector(&plant.Spec.Pod.Selector)
+			if err != nil || !sel.Matches(labels.Set(pod.Labels)) {
 				continue
 			}
-			// Only mount objects the operator itself created. If the name
+			shared := plant.PodSecretName()
+			// Only mount what the operator itself created. If the name
 			// belongs to a real Secret (a conflict), mounting it would hand
 			// a real credential to the pod.
-			if !slices.ContainsFunc(placement.Objects, func(o decoyv1.ObjectRef) bool {
-				return o.Kind == kind && o.Name == m.Name
+			if !slices.ContainsFunc(plant.Status.Objects, func(o decoyv1.ObjectRef) bool {
+				return o.Kind == "Secret" && o.Name == shared
 			}) {
 				continue
 			}
-			source := func() string { return m.Name }
-			if b, ok := saSecretBait(pol, m.Name); ok && issue != nil && inj.PerPod() {
+			source := func() string { return shared }
+			if b.Spec.PerPod() && issue != nil {
 				source = func() string {
-					if name := issue(pol, b); name != "" {
+					if name := issue(b.ClusterBait, plant); name != "" {
 						return name
 					}
-					return m.Name
+					return shared
 				}
 			}
-			if mount(pod, kind, m, source) {
+			if mount(pod, plant, source) {
 				changed = true
 			}
 		}
@@ -139,54 +133,12 @@ func Inject(pod *corev1.Pod, namespace string, policies []decoyv1.DecoyPolicy, i
 	return changed
 }
 
-func placementFor(pol *decoyv1.DecoyPolicy, namespace string) *decoyv1.Placement {
-	for i := range pol.Status.Placements {
-		if pol.Status.Placements[i].Namespace == namespace {
-			return &pol.Status.Placements[i]
-		}
+// VolumeName is the pod volume name a pod Plant uses.
+func VolumeName(plant *decoyv1.Plant) string {
+	if plant.Spec.Pod.VolumeName != "" {
+		return plant.Spec.Pod.VolumeName
 	}
-	return nil
-}
-
-// saSecretBait returns the service-account bait a mount names, if it is a
-// Secret: those get per-pod tokens.
-func saSecretBait(pol *decoyv1.DecoyPolicy, name string) (decoyv1.Bait, bool) {
-	if sa := pol.Spec.ServiceAccount; sa != nil {
-		for _, b := range sa.Baits {
-			if b.Name == name && b.Kind != decoyv1.BaitKindConfigMap {
-				return b, true
-			}
-		}
-	}
-	return decoyv1.Bait{}, false
-}
-
-// ResolveMount returns the kind of the decoy object a mount names.
-func ResolveMount(pol *decoyv1.DecoyPolicy, name string) (string, bool) {
-	if sa := pol.Spec.ServiceAccount; sa != nil {
-		for _, b := range sa.Baits {
-			if b.Name == name {
-				if b.Kind == decoyv1.BaitKindConfigMap {
-					return "ConfigMap", true
-				}
-				return "Secret", true
-			}
-		}
-	}
-	for _, s := range pol.Spec.Secrets {
-		if s.Name == name {
-			return "Secret", true
-		}
-	}
-	return "", false
-}
-
-// VolumeName is the pod volume name used for a mount.
-func VolumeName(m decoyv1.DecoyMount) string {
-	if m.VolumeName != "" {
-		return m.VolumeName
-	}
-	n := strings.ToLower(m.Name)
+	n := strings.ToLower(plant.PodSecretName())
 	if len(n) > 63 {
 		n = strings.TrimRight(n[:63], "-.")
 	}
@@ -196,8 +148,9 @@ func VolumeName(m decoyv1.DecoyMount) string {
 // mount adds the volume and its mounts. source names the object to mount;
 // it is only called once the mount is certain, so no token is issued for a
 // pod that doesn't get one.
-func mount(pod *corev1.Pod, kind string, m decoyv1.DecoyMount, source func() string) bool {
-	volName := VolumeName(m)
+func mount(pod *corev1.Pod, plant *decoyv1.Plant, source func() string) bool {
+	m := plant.Spec.Pod
+	volName := VolumeName(plant)
 	if slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == volName }) {
 		return false // already injected, or the pod has its own volume of that name
 	}
@@ -221,19 +174,11 @@ func mount(pod *corev1.Pod, kind string, m decoyv1.DecoyMount, source func() str
 		return false
 	}
 
-	// Optional, so a pod still starts if the decoy is missing (not yet
-	// placed, or deleted later).
+	// Optional, so a pod still starts if the copy is missing (deleted
+	// later, say).
 	optional := true
-	vol := corev1.Volume{Name: volName}
-	if kind == "ConfigMap" {
-		vol.ConfigMap = &corev1.ConfigMapVolumeSource{
-			LocalObjectReference: corev1.LocalObjectReference{Name: source()},
-			Optional:             &optional,
-		}
-	} else {
-		vol.Secret = &corev1.SecretVolumeSource{SecretName: source(), Optional: &optional}
-	}
-	pod.Spec.Volumes = append(pod.Spec.Volumes, vol)
+	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: volName,
+		VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: source(), Optional: &optional}}})
 	return true
 }
 

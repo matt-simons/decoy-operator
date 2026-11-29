@@ -41,8 +41,8 @@ func Kubeconfig(server string, caData []byte, namespace, username, token string)
 
 // TokenSecretName returns a stable name for the decoy's token Secret that
 // matches the "<sa>-token-<suffix>" names Kubernetes used to generate.
-func TokenSecretName(saName, policyUID, namespace string) string {
-	sum := sha256.Sum256([]byte(policyUID + "/" + namespace + "/" + saName))
+func TokenSecretName(saName, baitUID, namespace string) string {
+	sum := sha256.Sum256([]byte(baitUID + "/" + namespace + "/" + saName))
 	// Kubernetes' random suffixes use a restricted alphabet; map hex into it.
 	const alphabet = "bcdfghjklmnpqrstvwxz2456789"
 	h := hex.EncodeToString(sum[:])

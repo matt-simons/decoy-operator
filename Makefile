@@ -102,8 +102,10 @@ image-bases: ## Print the current digests of the UBI base images, for updating C
 deploy: ## Full OpenShift install (set the image in config/openshift first).
 	oc apply -k config/openshift
 
-undeploy: ## Delete policies and endpoints first so the operator can clean up.
-	-oc delete decoypolicies,honeyendpoints --all --wait
+undeploy: ## Delete plants, baits and endpoints first so the operator can clean up.
+	-oc delete clusterplants --all --wait
+	-oc delete plants --all -A --wait
+	-oc delete clusterbaits,honeyendpoints --all --wait
 	oc delete -k config/openshift --ignore-not-found
 
 rules: ## Print the generated Falco rules.

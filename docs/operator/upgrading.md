@@ -21,14 +21,12 @@ say when a change needs action.
 
 - **Fields removed from a CRD are pruned by the API server.** If objects
   were created through a removed field, delete the resources that used it
-  **before** upgrading, while the old operator can still clean up. The
-  move of honey endpoints from `DecoyPolicy.spec.honeyEndpoints` to the
-  `HoneyEndpoint` kind was such a change.
+  **before** upgrading, while the old operator can still clean up.
 - **Apply new CRDs before the new operator.** `oc apply -k` does both, CRDs
   first.
 
 ## After upgrading
 
 Check that `Ready`, `AlertsProgrammed` and `DetectionVerified` are True on
-every policy. Then run the OpenShift test kit if you have a test cluster
+every ClusterBait, and `Ready` on every ClusterPlant. Then run the OpenShift test kit if you have a test cluster
 ([Testing](../developer/testing.md#openshift-test-kit)).

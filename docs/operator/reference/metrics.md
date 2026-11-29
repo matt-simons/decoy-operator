@@ -12,7 +12,7 @@ REST client latencies) are exported as well.
 | `decoy_detection_heartbeat_latency_seconds` | gauge | | Time from the heartbeat request to its alert reaching the operator |
 | `decoy_detection_heartbeat_failures_total` | counter | | Heartbeats whose alert did not come back in time through at least one API server |
 | `decoy_detection_heartbeat_target_success` | gauge | `target` (e.g. `kube-apiserver 10.0.0.3:6443`) | 1 if the last heartbeat through that API server instance was detected, else 0 |
-| `decoy_policy_condition` | gauge | `policy`, `type` | 1 if the condition is True, else 0. `Ready` and `AlertsProgrammed` for policies; `Ready` for honey endpoints, as `policy="honeyendpoint/<name>"`. |
+| `decoy_condition` | gauge | `kind`, `name`, `type` | 1 if the condition is True, else 0. `Ready`, `AlertsProgrammed` and `DetectionVerified` for ClusterBaits; `Ready` for HoneyEndpoints. |
 
 ## Alerts and incidents
 
@@ -31,7 +31,7 @@ REST client latencies) are exported as well.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `decoy_quarantined_pods` | gauge | `policy` | Pods quarantined by the operator that still exist (all of them; the policy's status lists up to 100) |
+| `decoy_quarantined_pods` | gauge | `bait` | Pods quarantined by the operator that still exist (all of them; the bait's status lists up to 100) |
 | `decoy_perpod_tokens_total` | counter | `result` (`issued`, `failed`) | [Per-pod decoy tokens](../features/pod-injection.md#per-pod-tokens); `failed` means the pod got the shared bait |
-| `decoy_perpod_records_dropped_total` | counter | `policy` | Records of per-pod tokens dropped because the policy's record was full (about 40,000 tokens). A dropped token still raises alerts, but can't name its pod once the pod is gone. |
+| `decoy_perpod_records_dropped_total` | counter | `bait` | Records of per-pod tokens dropped because the bait's record was full (about 40,000 tokens). A dropped token still raises alerts, but can't name its pod once the pod is gone. |
 | `decoy_evidence_captures_total` | counter | `phase` (`Succeeded`, `Failed`) | Finished [evidence captures](../features/evidence-capture.md) |

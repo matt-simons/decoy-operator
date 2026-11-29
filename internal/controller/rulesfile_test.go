@@ -3,7 +3,6 @@ package controller
 import (
 	"fmt"
 
-	"github.com/matt-simons/decoy-operator/internal/decoy"
 	"strings"
 	"testing"
 
@@ -39,16 +38,17 @@ func (e *env) setRulesfileStatus(ns, name string, conds ...map[string]any) {
 }
 
 func alertsCond(e *env) *metav1.Condition {
-	return meta.FindStatusCondition(e.policy("ci-creds").Status.Conditions, AlertsCondition)
+	return meta.FindStatusCondition(e.bait("argocd-deployer").Status.Conditions, AlertsCondition)
+}
+
+func basePlanted() []client.Object {
+	return []client.Object{tokenBait(), secretPlant("team-a", "kc", "argocd-deployer", "argocd-deployer-kubeconfig")}
 }
 
 func TestRulesfilesWrittenAndStatusReported(t *testing.T) {
-	p := basePolicy()
-	p.Spec.Namespaces = []string{"team-a"}
-	p.Spec.NamespaceSelector = nil
-	e := newEnv(t, ns("team-a", nil), ns(opNS, nil), ns("falco-audit", nil), ns("falco", nil), sourceSecret(), p)
+	e := newEnv(t, append(basePlanted(), ns("team-a", nil), ns(opNS, nil), ns("falco-audit", nil), ns("falco", nil))...)
 	e.r.FalcoAuditNamespace, e.r.FalcoSyscallNamespace, e.r.FalcoRulesfilePriority = "falco-audit", "falco", 60
-	e.reconcile("ci-creds")
+	e.settle()
 
 	audit := e.rulesfile("falco-audit", AuditRulesfileName)
 	if audit.GetLabels()[managedByLabel] != managedByValue {
@@ -68,9 +68,9 @@ func TestRulesfilesWrittenAndStatusReported(t *testing.T) {
 		t.Fatalf("want pending, got %+v", c)
 	}
 
-	// Rulesfile content follows the placements once tokens are in.
-	e.populateToken("team-a", tokenNameFor("team-a"), "tok")
-	e.reconcile("ci-creds")
+	// Rulesfile content follows the identities.
+	e.populateToken("team-a", "tok")
+	e.settle()
 	rules, _, _ = unstructured.NestedSlice(e.rulesfile("falco-audit", AuditRulesfileName).Object, "spec", "inlineRules")
 	if !strings.Contains(stringify(rules), "system:serviceaccount:team-a:argocd-deployer") {
 		t.Fatalf("rulesfile missing decoy user: %v", rules)
@@ -82,7 +82,7 @@ func TestRulesfilesWrittenAndStatusReported(t *testing.T) {
 			map[string]any{"type": "Programmed", "status": "True", "reason": "Programmed", "message": "ok"},
 			map[string]any{"type": "DependenciesSatisfied", "status": "True", "reason": "Satisfied", "message": "ok"})
 	}
-	e.reconcile("ci-creds")
+	e.settle()
 	if c := alertsCond(e); c == nil || c.Status != metav1.ConditionTrue {
 		t.Fatalf("want programmed, got %+v", c)
 	}
@@ -91,12 +91,12 @@ func TestRulesfilesWrittenAndStatusReported(t *testing.T) {
 	e.setRulesfileStatus("falco-audit", AuditRulesfileName,
 		map[string]any{"type": "Programmed", "status": "False", "reason": "Blocked", "message": "blocked"},
 		map[string]any{"type": "DependenciesSatisfied", "status": "False", "reason": "Unsatisfied", "message": "plugin k8saudit not loaded"})
-	e.reconcile("ci-creds")
+	e.settle()
 	if c := alertsCond(e); c == nil || c.Status != metav1.ConditionFalse || c.Reason != "DependenciesNotSatisfied" || !strings.Contains(c.Message, "k8saudit") {
 		t.Fatalf("want dependencies failure, got %+v", c)
 	}
 	// Ready is about the decoys, not the alerting pipeline.
-	if c := readyCondition(e.policy("ci-creds")); c.Status != metav1.ConditionTrue {
+	if c := meta.FindStatusCondition(e.bait("argocd-deployer").Status.Conditions, "Ready"); c.Status != metav1.ConditionTrue {
 		t.Fatalf("Ready should stay true: %+v", c)
 	}
 }
@@ -104,9 +104,9 @@ func TestRulesfilesWrittenAndStatusReported(t *testing.T) {
 func TestForeignRulesfileLeftAlone(t *testing.T) {
 	foreign := newRulesfile("falco-audit", AuditRulesfileName)
 	foreign.Object["spec"] = map[string]any{"priority": int64(10)}
-	e := newEnv(t, ns("team-a", nil), ns(opNS, nil), ns("falco-audit", nil), sourceSecret(), basePolicy(), foreign)
+	e := newEnv(t, append(basePlanted(), ns("team-a", nil), ns(opNS, nil), ns("falco-audit", nil), foreign)...)
 	e.r.FalcoAuditNamespace = "falco-audit"
-	e.reconcile("ci-creds")
+	e.settle()
 	got := e.rulesfile("falco-audit", AuditRulesfileName)
 	if _, found, _ := unstructured.NestedSlice(got.Object, "spec", "inlineRules"); found {
 		t.Fatal("operator modified a Rulesfile it does not manage")
@@ -117,15 +117,11 @@ func TestForeignRulesfileLeftAlone(t *testing.T) {
 }
 
 func TestNoFalcoNamespacesNoCondition(t *testing.T) {
-	e := newEnv(t, ns("team-a", nil), ns(opNS, nil), sourceSecret(), basePolicy())
-	e.reconcile("ci-creds")
+	e := newEnv(t, append(basePlanted(), ns("team-a", nil), ns(opNS, nil))...)
+	e.settle()
 	if c := alertsCond(e); c != nil {
 		t.Fatalf("unexpected condition %+v", c)
 	}
-}
-
-func tokenNameFor(ns string) string {
-	return decoy.TokenSecretName("argocd-deployer", "policy-uid", ns)
 }
 
 func stringify(v any) string {

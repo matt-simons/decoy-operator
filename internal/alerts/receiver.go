@@ -1,6 +1,6 @@
 // Package alerts receives Falco alerts about decoys, traces each one to the
 // workload responsible, and records it where responders will look: an Event
-// on the Pod, the DecoyPolicy's status, and a structured log line.
+// on the Pod, the ClusterBait's status, and a structured log line.
 package alerts
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
+	"github.com/matt-simons/decoy-operator/internal/catalog"
 	"github.com/matt-simons/decoy-operator/internal/falco"
 	"github.com/matt-simons/decoy-operator/internal/heartbeat"
 )
@@ -29,7 +31,7 @@ import (
 // PathPrefix is where the receiver is served; the secret token follows it.
 const PathPrefix = "/falco/"
 
-// MaxIncidents kept in each policy's status.
+// MaxIncidents kept in each bait's status.
 const MaxIncidents = 20
 
 // Alert is the JSON Falco sends with json_output and http_output enabled.
@@ -60,15 +62,15 @@ type Receiver struct {
 	Token string
 	// Reader reads Pods and Nodes from the API server.
 	Reader client.Reader
-	// Policies reads DecoyPolicies, normally from the informer cache.
-	// Defaults to Reader.
-	Policies client.Reader
-	// Client updates policy status.
+	// Baits reads ClusterBaits and Plants, normally from the informer
+	// cache. Defaults to Reader.
+	Baits client.Reader
+	// Client updates bait status.
 	Client client.Client
 	// Recorder emits events.k8s.io Events.
 	Recorder events.EventRecorder
 	Log      logr.Logger
-	// Quarantine, if set, applies policies' automatic response.
+	// Quarantine, if set, applies baits' automatic response.
 	Quarantine *Quarantiner
 	// Evidence, if set, requests evidence captures.
 	Evidence *EvidenceRequester
@@ -112,9 +114,9 @@ func (r *Receiver) mergeWindow() time.Duration {
 	return 60 * time.Second
 }
 
-func (r *Receiver) policyReader() client.Reader {
-	if r.Policies != nil {
-		return r.Policies
+func (r *Receiver) baitReader() client.Reader {
+	if r.Baits != nil {
+		return r.Baits
 	}
 	return r.Reader
 }
@@ -205,8 +207,8 @@ func (r *Receiver) traceAlert(ctx context.Context, a *Alert, id string) (decoyv1
 		inc.Time = metav1.Now()
 	}
 
-	var policies decoyv1.DecoyPolicyList
-	if err := r.policyReader().List(ctx, &policies); err != nil {
+	cat, err := catalog.Load(ctx, r.baitReader())
+	if err != nil {
 		return inc, nil, err
 	}
 	var traceErr error
@@ -253,21 +255,22 @@ func (r *Receiver) traceAlert(ctx context.Context, a *Alert, id string) (decoyv1
 		// sound inference when the request used a decoy token. A Secret
 		// read or list is made with the caller's own identity: inferring a
 		// decoy-mounted pod could blame, and quarantine, the wrong one.
-		if err := r.attributeIP(ctx, &inc, policies.Items, a.Rule == falco.RuleCredentialUsed); err != nil {
+		if err := r.attributeIP(ctx, &inc, cat.Baits, a.Rule == falco.RuleCredentialUsed); err != nil {
 			// Record the incident anyway, unattributed.
 			inc.Attribution = "unknown"
 			traceErr = err
 		}
 		if a.Rule == falco.RuleCredentialUsed {
 			if id := a.field(falco.CredentialIDJSONField); id != "" && id != "<NA>" {
-				inc.LeakedFrom = r.leakedFrom(ctx, policies.Items, inc.User, id)
+				inc.LeakedFrom = r.leakedFrom(ctx, cat, inc.User, id)
 			}
 		}
 	}
 	target := responseTarget(inc)
+	baits := baitsFor(cat, a, inc)
 
 	if r.Quarantine != nil && traceErr == nil {
-		resp, err := r.Quarantine.MaybeQuarantine(ctx, policies.Items, target)
+		resp, err := r.Quarantine.MaybeQuarantine(ctx, baits, target)
 		if err != nil {
 			r.Log.Error(err, "quarantine failed", "pod", inc.Pod)
 			resp = "quarantine failed: " + err.Error()
@@ -276,7 +279,7 @@ func (r *Receiver) traceAlert(ctx context.Context, a *Alert, id string) (decoyv1
 	}
 	// After quarantine: the pod is isolated before anything reads it.
 	if r.Evidence != nil && traceErr == nil {
-		resp, err := r.Evidence.MaybeCapture(ctx, policies.Items, target)
+		resp, err := r.Evidence.MaybeCapture(ctx, baits, target)
 		if err != nil {
 			r.Log.Error(err, "evidence capture request failed", "pod", inc.Pod)
 			resp = "evidence capture failed: " + err.Error()
@@ -293,27 +296,59 @@ func (r *Receiver) traceAlert(ctx context.Context, a *Alert, id string) (decoyv1
 		"image", inc.Image, "process", inc.Process, "detail", inc.Detail, "response", inc.Response)
 
 	r.emitEvent(inc, target.Pod)
-	names := policiesWith(policies.Items, func(p decoyv1.DecoyPolicy) bool {
-		if a.Rule == falco.RuleSecretsListed && inc.Namespace == "" {
-			// A cluster-wide list: the policies that asked for these.
-			return p.Spec.ListAlertEnabled() && p.Spec.SecretListAlert != nil && p.Spec.SecretListAlert.ClusterWide
-		}
-		return slices.ContainsFunc(p.Status.Placements, func(pl decoyv1.Placement) bool { return pl.Namespace == inc.Namespace })
-	})
-	r.emitPolicyEvents(policies.Items, names, inc)
+	var names []string
+	for _, b := range baits {
+		names = append(names, Target("ClusterBait", b.Name))
+	}
+	r.emitBaitEvents(baits, inc)
 	return inc, names, traceErr
 }
 
-// policiesWith returns the incident targets ("DecoyPolicy/<name>") of the
-// matching policies.
-func policiesWith(policies []decoyv1.DecoyPolicy, match func(decoyv1.DecoyPolicy) bool) []string {
-	var names []string
-	for _, p := range policies {
-		if match(p) {
-			names = append(names, Target("DecoyPolicy", p.Name))
+// baitsFor returns the baits an alert is about: the one whose identity was
+// used, whose copy was read, or that is mounted where a file was read. A
+// Secret list concerns every bait planted in the namespace (or, across all
+// namespaces, those that asked). The incident is recorded on these, and
+// their response settings apply.
+func baitsFor(cat *catalog.Catalog, a *Alert, inc decoyv1.Incident) []*catalog.Bait {
+	var out []*catalog.Bait
+	add := func(match func(*catalog.Bait) bool) {
+		for i := range cat.Baits {
+			if b := &cat.Baits[i]; match(b) {
+				out = append(out, b)
+			}
 		}
 	}
-	return names
+	switch a.Rule {
+	case falco.RuleCredentialUsed:
+		add(func(b *catalog.Bait) bool { return inc.User != "" && b.Username(inc.Namespace) == inc.User })
+	case falco.RuleSecretRead:
+		name := a.field("ka.target.name")
+		add(func(b *catalog.Bait) bool {
+			return slices.ContainsFunc(b.Objects(inc.Namespace), func(o decoyv1.ObjectRef) bool { return o.Kind == "Secret" && o.Name == name })
+		})
+	case falco.RuleFileRead:
+		file := path.Clean(inc.Detail)
+		add(func(b *catalog.Bait) bool {
+			return slices.ContainsFunc(b.PodPlants(inc.Namespace), func(p *decoyv1.Plant) bool {
+				dir := path.Clean(p.Spec.Pod.MountPath)
+				return file == dir || strings.HasPrefix(file, dir+"/")
+			})
+		})
+	case falco.RuleSecretsListed:
+		if inc.Namespace == "" {
+			add(func(b *catalog.Bait) bool {
+				return b.Spec.ListAlertEnabled() && b.Spec.SecretListAlert != nil && b.Spec.SecretListAlert.ClusterWide
+			})
+			return out
+		}
+		add(func(b *catalog.Bait) bool { return b.Spec.ListAlertEnabled() && b.In(inc.Namespace) })
+	}
+	if len(out) == 0 && inc.Namespace != "" {
+		// Not traced to one bait (a per-pod copy read by name, say): every
+		// bait planted in the namespace.
+		add(func(b *catalog.Bait) bool { return b.In(inc.Namespace) })
+	}
+	return out
 }
 
 // clockSkew tolerates differences between the API server's and Falco's
@@ -370,7 +405,7 @@ func (r *Receiver) nodes(ctx context.Context) ([]corev1.Node, error) {
 }
 
 // attributeIP finds the workload behind an API request's source IP.
-func (r *Receiver) attributeIP(ctx context.Context, inc *decoyv1.Incident, policies []decoyv1.DecoyPolicy, inferFromNode bool) error {
+func (r *Receiver) attributeIP(ctx context.Context, inc *decoyv1.Incident, baits []catalog.Bait, inferFromNode bool) error {
 	if inc.SourceIP == "" {
 		inc.Attribution = "unknown"
 		return nil
@@ -394,7 +429,7 @@ func (r *Receiver) attributeIP(ctx context.Context, inc *decoyv1.Incident, polic
 		p := candidates[0]
 		inc.Pod = p.Namespace + "/" + p.Name
 		inc.Attribution = "pod-ip"
-		inc.DecoyMounted = mountsDecoy(&p, inc.Namespace, policies)
+		inc.DecoyMounted = mountsDecoy(&p, inc.Namespace, baitRefs(baits))
 		if len(p.Spec.Containers) == 1 {
 			inc.Container = p.Spec.Containers[0].Name
 			inc.Image = p.Spec.Containers[0].Image
@@ -413,7 +448,7 @@ func (r *Receiver) attributeIP(ctx context.Context, inc *decoyv1.Incident, polic
 					inc.Attribution, inc.Pod = "host-network", "node/"+n.Name
 					return nil
 				}
-				return r.attributeNode(ctx, inc, n.Name, policies)
+				return r.attributeNode(ctx, inc, n.Name, baitRefs(baits))
 			}
 		}
 	}
@@ -430,7 +465,7 @@ func (r *Receiver) attributeIP(ctx context.Context, inc *decoyv1.Incident, polic
 // traffic to the API server (SNAT), any pod on the node. If exactly one pod
 // on the node has this namespace's decoy mounted, it is reported as the
 // likely source.
-func (r *Receiver) attributeNode(ctx context.Context, inc *decoyv1.Incident, node string, policies []decoyv1.DecoyPolicy) error {
+func (r *Receiver) attributeNode(ctx context.Context, inc *decoyv1.Incident, node string, baits []*catalog.Bait) error {
 	inc.Attribution = "host-network"
 	inc.Pod = "node/" + node
 	if inc.Namespace == "" {
@@ -442,7 +477,7 @@ func (r *Receiver) attributeNode(ctx context.Context, inc *decoyv1.Incident, nod
 	}
 	var mounting []corev1.Pod
 	for _, p := range pods.Items {
-		if p.Status.Phase == corev1.PodRunning && mountsDecoy(&p, inc.Namespace, policies) {
+		if p.Status.Phase == corev1.PodRunning && mountsDecoy(&p, inc.Namespace, baits) {
 			mounting = append(mounting, p)
 		}
 	}
@@ -461,39 +496,21 @@ func (r *Receiver) attributeNode(ctx context.Context, inc *decoyv1.Incident, nod
 	return nil
 }
 
-// mountsDecoy reports whether pod mounts any decoy object placed in
-// decoyNS. Only pods in that namespace can.
-func mountsDecoy(pod *corev1.Pod, decoyNS string, policies []decoyv1.DecoyPolicy) bool {
+// mountsDecoy reports whether pod mounts a copy of any of the baits placed
+// in decoyNS. Only pods in that namespace can.
+func mountsDecoy(pod *corev1.Pod, decoyNS string, baits []*catalog.Bait) bool {
 	if pod.Namespace != decoyNS {
 		return false
 	}
-	names := map[string]bool{}
-	perPod := map[string]bool{} // baits that pods get their own copies of
-	for _, pol := range policies {
-		for _, pl := range pol.Status.Placements {
-			if pl.Namespace != decoyNS {
-				continue
-			}
-			for _, o := range pl.Objects {
-				names[o.Kind+"/"+o.Name] = true
-			}
-			if inj := pol.Spec.PodInjection; inj != nil && inj.PerPod() && pol.Spec.ServiceAccount != nil {
-				for _, b := range pol.Spec.ServiceAccount.Baits {
-					if b.Kind != decoyv1.BaitKindConfigMap {
-						perPod[b.Name] = true
-					}
-				}
-			}
-		}
+	return slices.ContainsFunc(baits, func(b *catalog.Bait) bool { return b.Mounts(pod) })
+}
+
+func baitRefs(baits []catalog.Bait) []*catalog.Bait {
+	out := make([]*catalog.Bait, len(baits))
+	for i := range baits {
+		out[i] = &baits[i]
 	}
-	return slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
-		if v.Secret != nil {
-			n := v.Secret.SecretName
-			// A per-pod copy: the bait's name, a dash and an 8-character suffix.
-			return names["Secret/"+n] || (len(n) > 9 && n[len(n)-9] == '-' && perPod[n[:len(n)-9]])
-		}
-		return v.ConfigMap != nil && names["ConfigMap/"+v.ConfigMap.Name]
-	})
+	return out
 }
 
 var reasons = map[string]string{
@@ -553,15 +570,13 @@ func (r *Receiver) emitEvent(inc decoyv1.Incident, respondedTo string) {
 	r.Recorder.Eventf(pod, nil, corev1.EventTypeWarning, reasons[inc.Rule], "Detected", "%s", msg)
 }
 
-// emitPolicyEvents puts an Event on each policy the incident is recorded on.
-func (r *Receiver) emitPolicyEvents(policies []decoyv1.DecoyPolicy, names []string, inc decoyv1.Incident) {
+// emitBaitEvents puts an Event on each bait the incident is recorded on.
+func (r *Receiver) emitBaitEvents(baits []*catalog.Bait, inc decoyv1.Incident) {
 	if r.Recorder == nil {
 		return
 	}
-	for i := range policies {
-		if slices.Contains(names, Target("DecoyPolicy", policies[i].Name)) {
-			r.Recorder.Eventf(&policies[i], nil, corev1.EventTypeWarning, reasons[inc.Rule], "Detected", "%s in %s, traced to %s (%s)", inc.Rule, inc.Namespace, orDash(inc.Pod), inc.Attribution)
-		}
+	for _, b := range baits {
+		r.Recorder.Eventf(b.ClusterBait, nil, corev1.EventTypeWarning, reasons[inc.Rule], "Detected", "%s in %s, traced to %s (%s)", inc.Rule, inc.Namespace, orDash(inc.Pod), inc.Attribution)
 	}
 }
 

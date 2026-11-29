@@ -14,7 +14,7 @@ spec:
         summary: A decoy was touched
         description: >-
           {{ $value | humanize }} decoy alert(s) from {{ $labels.source }} in the
-          last 5 minutes. See the incidents in `oc get decoypolicy -o yaml`
+          last 5 minutes. See the incidents in `oc get clusterbait -o yaml`
           and Warning events on the pods involved.
     - alert: DecoyDetectionBroken
       expr: max(decoy_detection_heartbeat_success) == 0
@@ -52,7 +52,7 @@ spec:
       for: 24h
       labels: {severity: warning}
       annotations:
-        summary: 'Quarantined pods are still waiting for investigation ({{ $labels.policy }})'
+        summary: 'Quarantined pods are still waiting for investigation ({{ $labels.bait }})'
         description: >-
           {{ $value }} pod(s) quarantined more than a day ago still exist. See
           status.quarantinedPods; investigate, then delete them or remove the
@@ -66,15 +66,15 @@ spec:
           oc -n decoy-system get evidencecaptures shows which, and its
           status.message why. The pod is still quarantined if quarantine is on:
           collect what you need before deleting it.
-    - alert: DecoyPolicyNotReady
-      expr: decoy_policy_condition{type="Ready"} == 0
+    - alert: DecoyNotReady
+      expr: decoy_condition{type="Ready"} == 0
       for: 15m
       labels: {severity: warning}
       annotations:
-        summary: 'Decoys of policy {{ $labels.policy }} are not all in place'
+        summary: '{{ $labels.kind }} {{ $labels.name }} is not ready'
     - alert: DecoyAlertsNotProgrammed
-      expr: decoy_policy_condition{type="AlertsProgrammed"} == 0
+      expr: decoy_condition{type="AlertsProgrammed"} == 0
       for: 15m
       labels: {severity: warning}
       annotations:
-        summary: 'Falco has not loaded the decoy rules for {{ $labels.policy }}'
+        summary: 'Falco has not loaded the decoy rules for {{ $labels.name }}'

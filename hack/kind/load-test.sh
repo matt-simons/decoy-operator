@@ -77,7 +77,7 @@ accepted=$(echo "$out" | grep -c '^202 ' || true)
 total=$(echo "$out" | grep -c . || true)
 [ "$accepted" = "$total" ] && pass "all $total accepted, no errors or timeouts" || fail "$((total - accepted)) of $total not accepted"
 sleep 5   # two flush intervals
-sum=$(kubectl get decoypolicy argocd-deployer -o json | python3 -c "
+sum=$(kubectl get clusterbait argocd-deployer -o json | python3 -c "
 import json,sys; p=json.load(sys.stdin)
 print(sum(i.get('count',1) for i in p['status'].get('incidents',[]) if i.get('sourceIP')=='$IP1'))")
 [ "$sum" = "$accepted" ] && pass "all $accepted recorded as merged counts" || fail "recorded $sum of $accepted accepted"
@@ -88,7 +88,7 @@ echo "$out" | report "$secs"
 accepted=$(echo "$out" | grep -c '^202 ' || true)
 [ "$accepted" = "$N2" ] && pass "all $N2 accepted, no errors or timeouts" || fail "$((N2 - accepted)) of $N2 not accepted"
 for _ in $(seq 60); do
-  newest=$(kubectl get decoypolicy argocd-deployer -o jsonpath='{.status.incidents[0].sourceIP}')
+  newest=$(kubectl get clusterbait argocd-deployer -o jsonpath='{.status.incidents[0].sourceIP}')
   case "$newest" in 2001:db8:$RUN::*) break;; esac; sleep 1
 done
 case "$newest" in 2001:db8:$RUN::*) pass "incidents recorded (status keeps the newest 20)";; *) fail "no incidents from burst 2";; esac

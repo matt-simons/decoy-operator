@@ -15,7 +15,7 @@ when alerts arrive faster than the operator can trace new incidents.
 | `--alert-queue-size` | `1000` | `decoy_alerts_dropped_total` rises during short bursts |
 | `--alert-workers` | `4` | `decoy_alerts_dropped_total` rises during sustained activity |
 | `--alert-api-qps` | `20` | Tracing is slow on large clusters (many pods per node) |
-| `--kube-api-qps` | `50` | You have many policies or namespaces and reconciling lags |
+| `--kube-api-qps` | `50` | You have many baits, Plants or namespaces and reconciling lags |
 | `--falco-outputs-queue-capacity` | `10000` | Falco logs *"Outputs queue out of memory"* |
 
 Every flag is in the [flag reference](reference/flags.md).
@@ -34,10 +34,12 @@ Every flag is in the [flag reference](reference/flags.md).
 ## Backup and restore
 
 The operator records what it placed in each resource's status, with a
-copy in an inventory ConfigMap in `decoy-system`
-(`decoy-inventory-<policy>`, `decoy-inventory-honey-<endpoint>`).
+copy elsewhere: an inventory ConfigMap in `decoy-system` for a ClusterBait's
+identities and a HoneyEndpoint (`decoy-inventory-<bait>`,
+`decoy-inventory-honey-<endpoint>`), and the
+`decoy.mattsimons.dev/objects` annotation on each Plant.
 
-Back up and restore these ConfigMaps together with the `DecoyPolicy` and
-`HoneyEndpoint` resources. Backup tools often drop `status`; without the
+Back up and restore these ConfigMaps together with the `ClusterBait`,
+`Plant`, `ClusterPlant` and `HoneyEndpoint` resources. Backup tools often drop `status`; without the
 inventory, the operator can't tell its own decoys from other objects,
 reports them as conflicts and won't manage or remove them.

@@ -28,7 +28,7 @@ var (
 	})
 	statusWrites = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "decoy_incident_status_writes_total",
-		Help: "DecoyPolicy status updates made to record incidents.",
+		Help: "ClusterBait and HoneyEndpoint status updates made to record incidents.",
 	})
 	flushErrors = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "decoy_incident_flush_errors_total",

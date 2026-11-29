@@ -31,7 +31,8 @@ wait_for() { # seconds, command...
 }
 cleanup() {
   [ "${KEEP:-0}" = 1 ] && return
-  oc delete decoypolicy decoy-e2e --ignore-not-found --wait=true >/dev/null 2>&1 || true
+  oc -n "$NS" delete plant decoy-e2e --ignore-not-found --wait=true >/dev/null 2>&1 || true
+  oc delete clusterbait decoy-e2e --ignore-not-found --wait=true >/dev/null 2>&1 || true
   oc delete honeyendpoint decoy-e2e --ignore-not-found --wait=true >/dev/null 2>&1 || true
   oc delete ns "$NS" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 }
@@ -74,18 +75,25 @@ oc -n "$NS" create route edge web --service=web >/dev/null 2>&1 || true
 HOST=$(oc -n "$NS" get route web -o jsonpath='{.spec.host}')
 cat <<YAML | oc apply -f - >/dev/null
 apiVersion: decoy.mattsimons.dev/v1alpha1
-kind: DecoyPolicy
+kind: ClusterBait
 metadata: {name: decoy-e2e}
 spec:
-  namespaces: [$NS]
-  serviceAccount:
-    name: argocd-deployer
-    baits: [{kind: Secret, name: argocd-deployer-kubeconfig, format: Kubeconfig}]
-  podInjection:
-    podSelector: {matchLabels: {tier: frontend}}
-    mounts: [{name: argocd-deployer-kubeconfig, mountPath: /etc/argocd, volumeName: argocd-config}]
+  # No other ClusterBait may use this identity (the sample's does).
+  kubernetesToken: {serviceAccount: {name: argocd-deployer}}
+  conditions: [{namespaces: [$NS]}]
   response:
     quarantine: {enabled: true, detach: true, includeInferred: false}
+---
+apiVersion: decoy.mattsimons.dev/v1alpha1
+kind: Plant
+metadata: {name: decoy-e2e, namespace: $NS}
+spec:
+  baitRef: {name: decoy-e2e}
+  pod:
+    selector: {matchLabels: {tier: frontend}}
+    mountPath: /etc/argocd
+    secretName: argocd-deployer-kubeconfig
+    volumeName: argocd-config
 ---
 apiVersion: decoy.mattsimons.dev/v1alpha1
 kind: HoneyEndpoint
@@ -98,12 +106,12 @@ spec:
   - {path: /.env, preset: dotenv}
   - {path: /.git/config, preset: git-config}
 YAML
-wait_for 120 sh -c "oc get decoypolicy decoy-e2e -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}' | grep -x True" \
-  && pass "decoys placed; decoy token authenticates (TokenReview)" || fail "DecoyPolicy not Ready: $(oc get decoypolicy decoy-e2e -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')"
-if wait_for 600 sh -c "oc get decoypolicy decoy-e2e -o jsonpath='{.status.conditions[?(@.type==\"DetectionVerified\")].status}' | grep -x True"; then
-  pass "heartbeat: $(oc get decoypolicy decoy-e2e -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].message}')"
+wait_for 120 sh -c "oc -n $NS get plant decoy-e2e -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}' | grep -x True" \
+  && pass "decoys placed; decoy token authenticates (TokenReview)" || fail "ClusterBait not Ready: $(oc get clusterbait decoy-e2e -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')"
+if wait_for 600 sh -c "oc get clusterbait decoy-e2e -o jsonpath='{.status.conditions[?(@.type==\"DetectionVerified\")].status}' | grep -x True"; then
+  pass "heartbeat: $(oc get clusterbait decoy-e2e -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].message}')"
 else
-  fail "heartbeat not detected within 10 minutes: the audit feed, Falco/Sysdig or the receiver is not working: $(oc get decoypolicy decoy-e2e -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].message}')"
+  fail "heartbeat not detected within 10 minutes: the audit feed, Falco/Sysdig or the receiver is not working: $(oc get clusterbait decoy-e2e -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].message}')"
   echo "  the remaining alert tests need a working pipeline; stopping"; exit 1
 fi
 
@@ -113,10 +121,10 @@ POD=$(oc -n "$NS" get pod -l app=web,tier=frontend --field-selector=status.phase
 POD_IP=$(oc -n "$NS" get pod "$POD" -o jsonpath='{.status.podIP}')
 oc -n "$NS" exec "$POD" -- grep -q "token:" /etc/argocd/kubeconfig && pass "decoy kubeconfig mounted into $POD" || fail "decoy not mounted"
 oc -n "$NS" exec "$POD" -- sh -c 'T=$(sed -n "s/^ *token: //p" /etc/argocd/kubeconfig); curl -sk -o /dev/null -H "Authorization: Bearer $T" https://kubernetes.default.svc/api/v1/namespaces/'"$NS"'/secrets' || true
-if wait_for 120 sh -c "oc get decoypolicy decoy-e2e -o jsonpath='{.status.incidents[0].rule}' | grep -x 'Decoy Kubernetes Credential Used'"; then
-  ATTR=$(oc get decoypolicy decoy-e2e -o jsonpath='{.status.incidents[0].attribution}')
-  SRC=$(oc get decoypolicy decoy-e2e -o jsonpath='{.status.incidents[0].sourceIP}')
-  TRACED=$(oc get decoypolicy decoy-e2e -o jsonpath='{.status.incidents[0].pod}')
+if wait_for 120 sh -c "oc get clusterbait decoy-e2e -o jsonpath='{.status.incidents[0].rule}' | grep -x 'Decoy Kubernetes Credential Used'"; then
+  ATTR=$(oc get clusterbait decoy-e2e -o jsonpath='{.status.incidents[0].attribution}')
+  SRC=$(oc get clusterbait decoy-e2e -o jsonpath='{.status.incidents[0].sourceIP}')
+  TRACED=$(oc get clusterbait decoy-e2e -o jsonpath='{.status.incidents[0].pod}')
   pass "alert recorded: source $SRC, traced to $TRACED ($ATTR)"
   if [ "$SRC" = "$POD_IP" ]; then
     pass "OVN-Kubernetes keeps the pod IP: attribution is exact (pod-ip)"
@@ -129,11 +137,11 @@ else
 fi
 if [ "${ATTR:-}" = pod-ip ]; then
   if wait_for 60 sh -c "oc -n $NS get pod $POD -o jsonpath='{.metadata.labels.decoy\.mattsimons\.dev/quarantined}' | grep -x true"; then
-    pass "pod quarantined: $(oc get decoypolicy decoy-e2e -o jsonpath='{.status.incidents[0].response}')"
+    pass "pod quarantined: $(oc get clusterbait decoy-e2e -o jsonpath='{.status.incidents[0].response}')"
     rc=0; oc -n "$NS" exec "$POD" -- curl -sk -m 5 -o /dev/null https://kubernetes.default.svc/healthz || rc=$?
     [ "$rc" = 28 ] && pass "isolated: egress blocked" || fail "egress not blocked (curl exit $rc)"
     oc get adminnetworkpolicy decoy-quarantine >/dev/null 2>&1 && pass "isolated with AdminNetworkPolicy" || info "isolated with NetworkPolicy"
-    oc get decoypolicy decoy-e2e -o jsonpath='{.status.quarantinedPods[*].pod}' | has "$NS/$POD" && pass "reported in status.quarantinedPods" || fail "not in quarantinedPods"
+    oc get clusterbait decoy-e2e -o jsonpath='{.status.quarantinedPods[*].pod}' | has "$NS/$POD" && pass "reported in status.quarantinedPods" || fail "not in quarantinedPods"
   else
     fail "pod not quarantined"
   fi

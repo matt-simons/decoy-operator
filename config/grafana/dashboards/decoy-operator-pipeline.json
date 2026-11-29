@@ -96,9 +96,9 @@
           "type": "prometheus",
           "uid": "${datasource}"
         },
-        "definition": "label_values(decoy_policy_condition, namespace)",
+        "definition": "label_values(decoy_condition, namespace)",
         "query": {
-          "query": "label_values(decoy_policy_condition, namespace)",
+          "query": "label_values(decoy_condition, namespace)",
           "refId": "ns",
           "qryType": 1
         },
@@ -508,7 +508,7 @@
     {
       "type": "timeseries",
       "title": "Incident recording",
-      "description": "Status writes that record incidents on their policy. Write errors are retried; trace errors mean an incident was recorded without its pod.",
+      "description": "Status writes that record incidents on their bait. Write errors are retried; trace errors mean an incident was recorded without its pod.",
       "targets": [
         {
           "datasource": {
@@ -1076,15 +1076,15 @@
     {
       "type": "timeseries",
       "title": "Token records dropped",
-      "description": "Records of per-pod tokens dropped because a policy's record was full. A dropped token still alerts, but can't name its pod once the pod is gone.",
+      "description": "Records of per-pod tokens dropped because a bait's record was full. A dropped token still alerts, but can't name its pod once the pod is gone.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (policy) (increase(decoy_perpod_records_dropped_total{namespace=\"$namespace\", service=\"decoy-operator-metrics\"}[$__interval]))",
-          "legendFormat": "{{policy}}",
+          "expr": "sum by (bait) (increase(decoy_perpod_records_dropped_total{namespace=\"$namespace\", service=\"decoy-operator-metrics\"}[$__interval]))",
+          "legendFormat": "{{bait}}",
           "refId": "A"
         }
       ],
@@ -1324,7 +1324,7 @@
     {
       "type": "timeseries",
       "title": "Reconcile time (p99)",
-      "description": "Slowest reconciles. Policies over many namespaces take longest.",
+      "description": "Slowest reconciles. Baits planted in many namespaces take longest.",
       "targets": [
         {
           "datasource": {

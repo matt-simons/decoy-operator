@@ -34,8 +34,8 @@ monitoring, with alert rules.
 | `DecoyIncidentsNotRecorded` | warning | Incidents keep failing to be written to status |
 | `DecoyPodsQuarantined` | warning | [Quarantined pods](quarantine.md) have waited more than a day for investigation |
 | `DecoyEvidenceCaptureFailed` | warning | An [evidence capture](evidence-capture.md) failed in the last hour |
-| `DecoyPolicyNotReady` | warning | A policy's decoys are not all in place for 15 minutes |
-| `DecoyAlertsNotProgrammed` | warning | Falco has not loaded a policy's rules for 15 minutes |
+| `DecoyNotReady` | warning | A ClusterBait or HoneyEndpoint has not been Ready for 15 minutes |
+| `DecoyAlertsNotProgrammed` | warning | Falco has not loaded a bait's rules for 15 minutes |
 
 A test fails the build if an alert references a metric the code doesn't
 define.
@@ -46,7 +46,7 @@ Two sample dashboards are in `config/grafana/dashboards`:
 
 | Dashboard | For | Shows |
 |---|---|---|
-| **decoy-operator / Overview** | Security teams | Whether detection works, decoys triggered, quarantined pods, capture failures, the self-test through each API server, policy conditions, notifications |
+| **decoy-operator / Overview** | Security teams | Whether detection works, decoys triggered, quarantined pods, capture failures, the self-test through each API server, bait conditions, notifications |
 | **decoy-operator / Pipeline** | Platform teams | The operator's own health: self-test misses and latency, alert queue, incident recording, notifications, per-pod tokens, the pod injection webhook's latency and errors, evidence captures, reconciles, API requests, memory and CPU |
 
 They query a Prometheus data source chosen in the dashboard, and the

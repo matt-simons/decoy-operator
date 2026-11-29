@@ -53,9 +53,9 @@ func TestWebhookAndSlack(t *testing.T) {
 	}))
 	defer ss.Close()
 	n := notifier(t, map[string]string{"webhook-url": gs.URL, "slack-webhook-url": ss.URL})
-	n.Notify(inc, []string{"argocd-deployer"})
+	n.Notify(inc, []string{"ClusterBait/argocd-deployer"})
 	n.Drain(context.Background())
-	if generic.Type != "decoy.incident" || generic.Cluster != "prod-1" || generic.Incident.Pod != "shop/web-7d9" || generic.Policies[0] != "argocd-deployer" {
+	if generic.Type != "decoy.incident" || generic.Cluster != "prod-1" || generic.Incident.Pod != "shop/web-7d9" || generic.Targets[0] != "ClusterBait/argocd-deployer" {
 		t.Fatalf("generic %+v", generic)
 	}
 	for _, want := range []string{"Decoy Kubernetes Credential Used", "prod-1", "`shop/web-7d9`", "quarantined"} {

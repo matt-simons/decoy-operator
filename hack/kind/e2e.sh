@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end check on the kind cluster: plants decoys with the sample policy,
+# End-to-end check on the kind cluster: plants decoys with the sample bait,
 # plays the intruder (steal the kubeconfig the webhook mounted into a
 # frontend pod, use it), and asserts that Falco raised the alerts.
 set -euo pipefail
@@ -11,27 +11,31 @@ fail() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; exit 1; }
 # Falco runs on every control-plane node: read them all.
 falco_logs() { kubectl -n falco-audit logs -l app.kubernetes.io/instance=falco -c falco --since=120s --tail=-1 --max-log-requests=10; }
 # The newest incident of a rule, one field.
-incident() { kubectl get decoypolicy argocd-deployer -o jsonpath="{.status.incidents[?(@.rule==\"$1\")].$2}" | awk '{print $1}'; }
+incident() { kubectl get clusterbait argocd-deployer -o jsonpath="{.status.incidents[?(@.rule==\"$1\")].$2}" | awk '{print $1}'; }
 CONTAINER_TOOL=${CONTAINER_TOOL:-podman}
 
 kubectl create ns team-payments --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl create ns shop --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl label ns shop environment=production --overwrite >/dev/null
-# A fresh policy: no incidents left over from earlier runs.
-kubectl delete decoypolicy argocd-deployer --ignore-not-found --wait --timeout=120s >/dev/null
-kubectl apply -f config/samples/decoypolicy.yaml >/dev/null
+# A fresh bait: no incidents left over from earlier runs. Its plants go
+# first, or the bait waits for them.
+kubectl delete clusterplant argocd-deployer --ignore-not-found --wait --timeout=120s >/dev/null
+kubectl delete plants -A -l decoy.mattsimons.dev/cluster-plant=argocd-deployer --ignore-not-found --wait --timeout=120s >/dev/null
+kubectl delete clusterbait argocd-deployer --ignore-not-found --wait --timeout=120s >/dev/null
+kubectl apply -f config/samples/baits.yaml >/dev/null
 # kind translates pod traffic to the API server to the node's IP, so
 # attribution here is inferred (node-decoy-mount): allow quarantine and
 # evidence capture on it.
-kubectl patch decoypolicy argocd-deployer --type=merge -p '{"spec":{"response":{"quarantine":{"includeInferred":true},"capture":{"enabled":true,"includeInferred":true}}}}' >/dev/null
+kubectl patch clusterbait argocd-deployer --type=merge -p '{"spec":{"response":{"quarantine":{"includeInferred":true},"capture":{"enabled":true,"includeInferred":true}}}}' >/dev/null
 # Remove pods quarantined by earlier runs, and the second workload.
 kubectl -n shop delete deploy api --ignore-not-found --wait >/dev/null
 kubectl -n shop delete pod -l decoy.mattsimons.dev/quarantined=true --ignore-not-found >/dev/null
 
 echo "decoys"
-kubectl wait decoypolicy/argocd-deployer --for=condition=Ready --timeout=60s >/dev/null && pass "policy Ready" || fail "policy not Ready"
-kubectl wait decoypolicy/argocd-deployer --for=condition=AlertsProgrammed --timeout=90s >/dev/null && pass "Falco loaded the rules (AlertsProgrammed)" || fail "AlertsProgrammed not true"
-kubectl -n shop get secret argocd-deployer-kubeconfig >/dev/null && pass "bait planted in selected namespace" || fail "no bait"
+kubectl wait clusterbait/argocd-deployer --for=condition=Ready --timeout=60s >/dev/null && pass "bait Ready" || fail "bait not Ready"
+kubectl wait clusterplant/argocd-deployer --for=condition=Ready --timeout=60s >/dev/null && pass "planted in every selected namespace" || fail "ClusterPlant not Ready: $(kubectl get clusterplant argocd-deployer -o jsonpath='{.status.failedNamespaces}')"
+kubectl wait clusterbait/argocd-deployer --for=condition=AlertsProgrammed --timeout=90s >/dev/null && pass "Falco loaded the rules (AlertsProgrammed)" || fail "AlertsProgrammed not true"
+kubectl -n shop get secret argocd-deployer-kubeconfig >/dev/null && pass "shared copy in selected namespace" || fail "no shared copy"
 
 echo "pod injection"
 kubectl -n shop delete deploy web --ignore-not-found --wait >/dev/null
@@ -84,7 +88,7 @@ for _ in $(seq 30); do
   sleep 1
 done
 [ "$(kubectl -n shop get pod "$pod" -o jsonpath='{.metadata.labels.decoy\.mattsimons\.dev/quarantined}')" = true ] \
-  && pass "pod labelled quarantined: $(kubectl get decoypolicy argocd-deployer -o jsonpath="{.status.incidents[?(@.rule==\"$CU\")].response}" | sed 's/ quarantined:.*//')" || fail "pod not quarantined"
+  && pass "pod labelled quarantined: $(kubectl get clusterbait argocd-deployer -o jsonpath="{.status.incidents[?(@.rule==\"$CU\")].response}" | sed 's/ quarantined:.*//')" || fail "pod not quarantined"
 [ -z "$(kubectl -n shop get pod "$pod" -o jsonpath='{.metadata.ownerReferences}')" ] && pass "pod released by its ReplicaSet" || fail "pod still owned by ReplicaSet"
 [ "$(kubectl -n shop get pod "$pod" -o jsonpath='{.status.phase}')" = Running ] && pass "pod left running for forensics" || fail "pod not running"
 kubectl -n shop rollout status deploy/web --timeout=90s >/dev/null && \
@@ -105,7 +109,7 @@ for _ in $(seq 90); do
 done
 [ "$phase" = Succeeded ] && pass "capture $ec: $(kubectl -n decoy-system get evidencecapture "$ec" -o jsonpath='{.status.location} ({.status.size} bytes, {.status.files} files)')" \
   || fail "capture $ec is '$phase': $(kubectl -n decoy-system get evidencecapture "$ec" -o jsonpath='{.status.message}' 2>&1)"
-kubectl get decoypolicy argocd-deployer -o jsonpath='{.status.incidents[*].response}' | has "evidence capture requested: $ec" \
+kubectl get clusterbait argocd-deployer -o jsonpath='{.status.incidents[*].response}' | has "evidence capture requested: $ec" \
   && pass "incident records the capture" || fail "incident response doesn't name the capture"
 # Download with the responder's read-only identity; this verifies the SHA-256.
 work=$(mktemp -d)
@@ -146,7 +150,7 @@ for _ in $(seq 40); do
   sleep 1
 done
 for _ in $(seq 30); do
-  leak=$(kubectl get decoypolicy argocd-deployer -o jsonpath='{range .status.incidents[*]}{.attribution} {.leakedFrom}{"\n"}{end}' | grep "shop/$api" | head -1 || true)
+  leak=$(kubectl get clusterbait argocd-deployer -o jsonpath='{range .status.incidents[*]}{.attribution} {.leakedFrom}{"\n"}{end}' | grep "shop/$api" | head -1 || true)
   [ -n "$leak" ] && break
   sleep 1
 done
@@ -170,7 +174,7 @@ done
 [ "$(incident "$SL" user)" = "system:serviceaccount:shop:default" ] && pass "Secret-list alert for system:serviceaccount:shop:default ($(incident "$SL" attribution))" \
   || fail "no Secret-list incident"
 [ -z "$(incident "$SL" response)" ] && pass "nothing quarantined on an inferred guess" || fail "list response: $(incident "$SL" response)"
-nodes=$(kubectl get decoypolicy argocd-deployer -o jsonpath='{.status.incidents[*].user}' | tr ' ' '\n' | grep -c '^system:node:' || true)
+nodes=$(kubectl get clusterbait argocd-deployer -o jsonpath='{.status.incidents[*].user}' | tr ' ' '\n' | grep -c '^system:node:' || true)
 [ "$nodes" = 0 ] && pass "no false alarms from kubelets mounting the decoys" || fail "$nodes incidents from kubelets"
 
 echo "every audit log is watched"
@@ -180,16 +184,16 @@ now=$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)
 event='{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","auditID":"'$(cat /proc/sys/kernel/random/uuid)'","stage":"ResponseComplete","requestURI":"/apis/project.openshift.io/v1/projects/'$proj'","verb":"get","user":{"username":"system:serviceaccount:shop:argocd-deployer","groups":["system:serviceaccounts","system:authenticated"]},"sourceIPs":["198.51.100.7"],"userAgent":"oc/4.17","objectRef":{"resource":"projects","name":"'$proj'","apiGroup":"project.openshift.io","apiVersion":"v1"},"responseStatus":{"code":403},"requestReceivedTimestamp":"'$now'","stageTimestamp":"'$now'"}'
 $CONTAINER_TOOL exec decoy-control-plane2 sh -c "echo '$event' >> /var/log/kubernetes/audit/openshift-apiserver.log"
 for _ in $(seq 30); do
-  kubectl get decoypolicy argocd-deployer -o jsonpath='{.status.incidents[*].detail}' | has "$proj" && break
+  kubectl get clusterbait argocd-deployer -o jsonpath='{.status.incidents[*].detail}' | has "$proj" && break
   sleep 1
 done
-kubectl get decoypolicy argocd-deployer -o jsonpath='{.status.incidents[*].detail}' | has "$proj" \
+kubectl get clusterbait argocd-deployer -o jsonpath='{.status.incidents[*].detail}' | has "$proj" \
   && pass "decoy use in a second audit log detected (get /apis/project.openshift.io/.../$proj)" || fail "event in openshift-apiserver.log not detected"
 
 echo "heartbeat through every API server"
 apis=$(kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[*].endpoints[*].addresses[0]}' | wc -w)
 for _ in $(seq 90); do
-  msg=$(kubectl get decoypolicy argocd-deployer -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].message}')
+  msg=$(kubectl get clusterbait argocd-deployer -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].message}')
   [[ "$msg" == *"through all $apis API servers"* ]] && break
   sleep 1
 done
@@ -199,14 +203,14 @@ off=decoy-control-plane3
 off_ip=$(kubectl get node $off -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
 kubectl label node $off decoy-e2e/no-falco=true --overwrite >/dev/null
 for _ in $(seq 120); do
-  msg=$(kubectl get decoypolicy argocd-deployer -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].status} {.status.conditions[?(@.type=="DetectionVerified")].message}')
+  msg=$(kubectl get clusterbait argocd-deployer -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].status} {.status.conditions[?(@.type=="DetectionVerified")].message}')
   [[ "$msg" == False*"$off_ip"* ]] && break
   sleep 1
 done
 kubectl label node $off decoy-e2e/no-falco- >/dev/null
 [[ "$msg" == False*"$off_ip"* ]] && pass "Falco removed from $off: DetectionVerified False, naming kube-apiserver $off_ip" || fail "DetectionVerified: $msg"
 for _ in $(seq 240); do
-  msg=$(kubectl get decoypolicy argocd-deployer -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].status}')
+  msg=$(kubectl get clusterbait argocd-deployer -o jsonpath='{.status.conditions[?(@.type=="DetectionVerified")].status}')
   [ "$msg" = True ] && break
   sleep 1
 done
@@ -230,7 +234,6 @@ spec:
       - {path: /, pathType: Prefix, backend: {service: {name: shop-web, port: {number: 80}}}}
 YAML
 kubectl -n shop rollout status deploy/shop-web --timeout=120s >/dev/null
-kubectl delete decoypolicy shop-web-decoys --ignore-not-found --wait >/dev/null 2>&1 || true
 kubectl delete honeyendpoint shop-web --ignore-not-found --wait >/dev/null
 kubectl apply -f hack/kind/honey-policy.yaml >/dev/null
 kubectl wait honeyendpoint/shop-web --for=condition=Ready --timeout=60s >/dev/null && pass "HoneyEndpoint Ready" || fail "HoneyEndpoint not Ready"

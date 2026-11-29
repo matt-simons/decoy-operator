@@ -34,7 +34,8 @@ This installs:
 |---|---|---|
 | Operator | `decoy-system` | Controllers, pod-injection webhook, alert receiver; 2 replicas, PodDisruptionBudget |
 | Honey server | `decoy-honey` | Answers [honey endpoints](features/honey-endpoints.md) |
-| CRDs | cluster | `DecoyPolicy`, `HoneyEndpoint` |
+| CRDs | cluster | `ClusterBait`, `Plant`, `ClusterPlant`, `HoneyEndpoint`, `EvidenceCapture` |
+| Roles | cluster | `decoy-bait-editor` for security, `decoy-plant-editor` for application teams ([who can do what](features/decoy-credentials.md#who-can-do-what)) |
 | Admission policies | cluster | The [operator's guard rails](security.md#admission-policies) |
 | Monitoring | `decoy-system` | ServiceMonitor, PrometheusRule ([details](features/monitoring.md)) |
 
@@ -97,15 +98,19 @@ See [Incidents and notifications](features/incidents.md).
 ## 6. Place decoys
 
 ```bash
-oc apply -f config/samples/decoypolicy.yaml
+oc apply -f config/samples/baits.yaml
 oc apply -f config/samples/honeyendpoints.yaml
-oc get decoypolicies,honeyendpoints
+oc get clusterbaits,clusterplants,honeyendpoints
 ```
 
-A healthy policy shows these [conditions](reference/conditions.md):
+The sample is a [ClusterBait and a ClusterPlant](features/decoy-credentials.md):
+a decoy deployer identity, mounted into the frontend pods of
+`team-payments` and every namespace labelled `environment=production`.
+
+A healthy bait shows these [conditions](reference/conditions.md):
 
 ```console
-$ oc get decoypolicy argocd-deployer -o jsonpath='{range .status.conditions[*]}{.type}={.status}{"\n"}{end}'
+$ oc get clusterbait argocd-deployer -o jsonpath='{range .status.conditions[*]}{.type}={.status}{"\n"}{end}'
 Ready=True
 AlertsProgrammed=True
 DetectionVerified=True
@@ -133,5 +138,5 @@ whether attribution is exact on your network. See
 make undeploy
 ```
 
-This deletes the policies and endpoints first, so the operator removes its
-decoys, then the install.
+This deletes the plants, baits and endpoints first, so the operator removes
+its decoys, then the install.

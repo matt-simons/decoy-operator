@@ -17,6 +17,7 @@ import (
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
+	"github.com/matt-simons/decoy-operator/internal/catalog"
 	"github.com/matt-simons/decoy-operator/internal/decoy"
 	"github.com/matt-simons/decoy-operator/internal/webhook"
 )
@@ -65,32 +66,27 @@ func (t *IssuedTracker) now() time.Time {
 	return time.Now()
 }
 
-// Sweep does one pass over every policy with per-pod tokens.
+// Sweep does one pass over every bait whose pod copies are per pod.
 func (t *IssuedTracker) Sweep(ctx context.Context) {
-	var policies decoyv1.DecoyPolicyList
-	if err := t.Reader.List(ctx, &policies); err != nil {
-		t.Log.Error(err, "listing policies")
+	cat, err := catalog.Load(ctx, t.Reader)
+	if err != nil {
+		t.Log.Error(err, "listing baits and plants")
 		return
 	}
-	for i := range policies.Items {
-		pol := &policies.Items[i]
-		inj := pol.Spec.PodInjection
-		if inj == nil || !inj.PerPod() || pol.Spec.ServiceAccount == nil || !pol.DeletionTimestamp.IsZero() {
+	for i := range cat.Baits {
+		b := &cat.Baits[i]
+		if !b.Spec.PerPod() || !b.DeletionTimestamp.IsZero() {
 			continue
 		}
-		if err := t.sweepPolicy(ctx, pol); err != nil {
-			t.Log.Error(err, "per-pod decoy tokens", "policy", pol.Name)
+		if err := t.sweepBait(ctx, b); err != nil {
+			t.Log.Error(err, "per-pod decoy tokens", "bait", b.Name)
 		}
 	}
 }
 
-func (t *IssuedTracker) sweepPolicy(ctx context.Context, pol *decoyv1.DecoyPolicy) error {
-	baits := map[string]decoyv1.Bait{}
-	for _, b := range pol.Spec.ServiceAccount.Baits {
-		if b.Kind != decoyv1.BaitKindConfigMap {
-			baits[b.Name] = b
-		}
-	}
+func (t *IssuedTracker) sweepBait(ctx context.Context, bait *catalog.Bait) error {
+	pol := bait.ClusterBait
+	sa := pol.Spec.ServiceAccountName()
 	// Pods already recorded, with a token not yet due for renewal, need
 	// no more reads: only new pods and renewals cost an API call.
 	recorded, err := t.load(ctx, pol)
@@ -104,10 +100,17 @@ func (t *IssuedTracker) sweepPolicy(ctx context.Context, pol *decoyv1.DecoyPolic
 		known[k] = append(known[k], jti)
 	}
 	found := map[string]decoy.Issued{}
-	for _, pl := range pol.Status.Placements {
+	for _, ns := range bait.Namespaces() {
+		shared := map[string]bool{} // the pod Plants' shared copies here
+		for _, p := range bait.PodPlants(ns) {
+			shared[p.PodSecretName()] = true
+		}
+		if len(shared) == 0 {
+			continue
+		}
 		var pods corev1.PodList
 		// From the API server's watch cache, not etcd.
-		if err := t.Reader.List(ctx, &pods, &client.ListOptions{Namespace: pl.Namespace,
+		if err := t.Reader.List(ctx, &pods, &client.ListOptions{Namespace: ns,
 			Raw: &metav1.ListOptions{ResourceVersion: "0"}}); err != nil {
 			return err
 		}
@@ -117,8 +120,7 @@ func (t *IssuedTracker) sweepPolicy(ctx context.Context, pol *decoyv1.DecoyPolic
 				if v.Secret == nil {
 					continue
 				}
-				b, ok := perPodBait(baits, v.Secret.SecretName)
-				if !ok {
+				if !perPodCopy(shared, v.Secret.SecretName) {
 					continue
 				}
 				if jtis := known[podSecret{string(pod.UID), v.Secret.SecretName}]; t.current(recorded, jtis) {
@@ -129,7 +131,7 @@ func (t *IssuedTracker) sweepPolicy(ctx context.Context, pol *decoyv1.DecoyPolic
 					}
 					continue
 				}
-				if err := t.track(ctx, pol, pod, b, v.Secret.SecretName, found); err != nil {
+				if err := t.track(ctx, sa, pod, v.Secret.SecretName, found); err != nil {
 					t.Log.Error(err, "per-pod decoy token", "pod", pod.Namespace+"/"+pod.Name, "secret", v.Secret.SecretName)
 				}
 			}
@@ -138,22 +140,18 @@ func (t *IssuedTracker) sweepPolicy(ctx context.Context, pol *decoyv1.DecoyPolic
 	return t.record(ctx, pol, found)
 }
 
-// perPodBait reports whether a Secret name is a per-pod copy of a bait:
-// the bait's name, a dash and an 8-character suffix.
-func perPodBait(baits map[string]decoyv1.Bait, secret string) (decoyv1.Bait, bool) {
-	if len(secret) < 10 || secret[len(secret)-9] != '-' {
-		return decoyv1.Bait{}, false
-	}
-	b, ok := baits[secret[:len(secret)-9]]
-	return b, ok
+// perPodCopy reports whether a Secret name is a pod's own copy of a shared
+// one: the shared copy's name, a dash and an 8-character suffix.
+func perPodCopy(shared map[string]bool, secret string) bool {
+	return len(secret) >= 10 && secret[len(secret)-9] == '-' && shared[secret[:len(secret)-9]]
 }
 
-func (t *IssuedTracker) track(ctx context.Context, pol *decoyv1.DecoyPolicy, pod *corev1.Pod, b decoyv1.Bait, name string, found map[string]decoy.Issued) error {
+func (t *IssuedTracker) track(ctx context.Context, sa string, pod *corev1.Pod, name string, found map[string]decoy.Issued) error {
 	var sec corev1.Secret
 	if err := t.Reader.Get(ctx, client.ObjectKey{Namespace: pod.Namespace, Name: name}, &sec); err != nil {
 		return client.IgnoreNotFound(err)
 	}
-	token, ok := decoy.TokenFromBait(b, sec.Data)
+	token, ok := decoy.TokenFromCopy(sec.Data)
 	if !ok {
 		return nil
 	}
@@ -161,9 +159,9 @@ func (t *IssuedTracker) track(ctx context.Context, pol *decoyv1.DecoyPolicy, pod
 	if err != nil {
 		return err
 	}
-	// Only a Secret holding a token for this policy's decoy identity is
+	// Only a Secret holding a token for this bait's decoy identity is
 	// ours: a real Secret can't hold one.
-	if claims.Subject != decoy.Username(pod.Namespace, pol.Spec.ServiceAccount.Name) {
+	if claims.Subject != decoy.Username(pod.Namespace, sa) {
 		return nil
 	}
 	entry := decoy.Issued{Namespace: pod.Namespace, Pod: pod.Name, PodUID: string(pod.UID), Node: pod.Spec.NodeName,
@@ -180,15 +178,15 @@ func (t *IssuedTracker) track(ctx context.Context, pol *decoyv1.DecoyPolicy, pod
 	// Renew in place before it expires. The old token stays valid until
 	// its own expiry and stays recorded.
 	if claims.Expiry().Sub(t.now()) < t.Lifetime/10 {
-		newTok, newClaims, err := webhook.MintToken(ctx, t.Client, pod.Namespace, pol.Spec.ServiceAccount.Name, t.Lifetime)
+		newTok, newClaims, err := webhook.MintToken(ctx, t.Client, pod.Namespace, sa, t.Lifetime)
 		if err != nil {
 			return err
 		}
-		key, content, err := decoy.BaitContent(b, t.KubeconfigServer, t.CAData, pod.Namespace, pol.Spec.ServiceAccount.Name, newTok)
+		data, err := decoy.KubeconfigCopy(t.KubeconfigServer, t.CAData, pod.Namespace, sa, newTok)
 		if err != nil {
 			return err
 		}
-		sec.Data[key] = []byte(content)
+		sec.Data = data
 		e := entry
 		e.Expires = newClaims.Expiry()
 		add[newClaims.JTI] = e
@@ -220,14 +218,14 @@ func (t *IssuedTracker) current(recorded map[string]decoy.Issued, jtis []string)
 // rewritten when a pod first appears, not on every sweep.
 func (t *IssuedTracker) seen() time.Time { return t.now().UTC().Truncate(time.Hour) }
 
-// load reads every shard of a policy's record.
-func (t *IssuedTracker) load(ctx context.Context, pol *decoyv1.DecoyPolicy) (map[string]decoy.Issued, error) {
+// load reads every shard of a bait's record.
+func (t *IssuedTracker) load(ctx context.Context, pol *decoyv1.ClusterBait) (map[string]decoy.Issued, error) {
 	all := map[string]decoy.Issued{}
 	_, err := t.loadShards(ctx, pol, all)
 	return all, err
 }
 
-func (t *IssuedTracker) loadShards(ctx context.Context, pol *decoyv1.DecoyPolicy, all map[string]decoy.Issued) ([]*corev1.ConfigMap, error) {
+func (t *IssuedTracker) loadShards(ctx context.Context, pol *decoyv1.ClusterBait, all map[string]decoy.Issued) ([]*corev1.ConfigMap, error) {
 	shards := make([]*corev1.ConfigMap, decoy.IssuedShards)
 	for i := range shards {
 		var cm corev1.ConfigMap
@@ -260,10 +258,10 @@ func ownedBy(o metav1.Object, uid string) bool {
 	return false
 }
 
-// record merges what this sweep found into the policy's record, drops
+// record merges what this sweep found into the bait's record, drops
 // expired tokens and writes each token to its shard. A shard over
 // decoy.IssuedShardBytes drops its oldest records first.
-func (t *IssuedTracker) record(ctx context.Context, pol *decoyv1.DecoyPolicy, found map[string]decoy.Issued) error {
+func (t *IssuedTracker) record(ctx context.Context, pol *decoyv1.ClusterBait, found map[string]decoy.Issued) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		all := map[string]decoy.Issued{}
 		shards, err := t.loadShards(ctx, pol, all)
@@ -286,7 +284,7 @@ func (t *IssuedTracker) record(ctx context.Context, pol *decoyv1.DecoyPolicy, fo
 			data, dropped := shardData(all, ids[i])
 			if dropped > 0 {
 				issuedDropped.WithLabelValues(pol.Name).Add(float64(dropped))
-				t.Log.Info("record of per-pod decoy tokens full; dropped the oldest", "policy", pol.Name, "shard", i, "dropped", dropped)
+				t.Log.Info("record of per-pod decoy tokens full; dropped the oldest", "bait", pol.Name, "shard", i, "dropped", dropped)
 			}
 			if err := t.writeShard(ctx, pol, i, shards[i], data); err != nil {
 				return err
@@ -319,7 +317,7 @@ func shardData(all map[string]decoy.Issued, ids []string) (map[string]string, in
 	return data, 0
 }
 
-func (t *IssuedTracker) writeShard(ctx context.Context, pol *decoyv1.DecoyPolicy, i int, cm *corev1.ConfigMap, data map[string]string) error {
+func (t *IssuedTracker) writeShard(ctx context.Context, pol *decoyv1.ClusterBait, i int, cm *corev1.ConfigMap, data map[string]string) error {
 	switch {
 	case cm == nil && len(data) == 0:
 		return nil
@@ -327,7 +325,7 @@ func (t *IssuedTracker) writeShard(ctx context.Context, pol *decoyv1.DecoyPolicy
 		ctrl := true
 		return t.Client.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 			Namespace: t.OperatorNamespace, Name: decoy.IssuedShardName(pol.Name, i),
-			OwnerReferences: []metav1.OwnerReference{{APIVersion: decoyv1.GroupVersion.String(), Kind: "DecoyPolicy",
+			OwnerReferences: []metav1.OwnerReference{{APIVersion: decoyv1.GroupVersion.String(), Kind: "ClusterBait",
 				Name: pol.Name, UID: pol.UID, Controller: &ctrl}}}, Data: data})
 	case len(data) == 0 && i != 0:
 		return client.IgnoreNotFound(t.Client.Delete(ctx, cm, client.Preconditions{ResourceVersion: &cm.ResourceVersion}))
@@ -340,7 +338,7 @@ func (t *IssuedTracker) writeShard(ctx context.Context, pol *decoyv1.DecoyPolicy
 
 var issuedDropped = prometheus.NewCounterVec(prometheus.CounterOpts{
 	Name: "decoy_perpod_records_dropped_total",
-	Help: "Records of per-pod decoy tokens dropped because the policy's record was full. A dropped token still raises alerts, but can't name its pod once the pod is gone.",
-}, []string{"policy"})
+	Help: "Records of per-pod decoy tokens dropped because the bait's record was full. A dropped token still raises alerts, but can't name its pod once the pod is gone.",
+}, []string{"bait"})
 
 func init() { ctrlmetrics.Registry.MustRegister(issuedDropped) }

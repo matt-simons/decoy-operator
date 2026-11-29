@@ -10,13 +10,17 @@ intruder. That matters against AI attack agents such as ARTEX, which harvest
 credentials and fuzz hosts at machine speed (see
 [docs/background/artex-ttps-and-decoys.md](docs/background/artex-ttps-and-decoys.md)).
 
-Two kinds of resource:
+The resources:
 
-- **`DecoyPolicy`**: decoy credentials. It creates:
-  - a service account with no permissions, whose long-lived token is left
-    in Secrets and ConfigMaps;
-  - optional fake cloud keys you supply;
-  - optionally, those decoys mounted read-only into real workloads.
+- **`ClusterBait`**: a decoy credential, owned by security. Either the
+  token of a service account with no permissions, or a credential you
+  supply (keys for a cloud user with no permissions, say). It also says
+  which namespaces may plant it and how the operator responds.
+- **`Plant`**: one copy of a bait in a namespace, as a Secret, a
+  ConfigMap, or a file mounted read-only into matching pods. Application
+  teams write these: they know which paths their pods never read.
+- **`ClusterPlant`**: security's way to plant a bait across many
+  namespaces at once. It creates a Plant in each.
 - **`HoneyEndpoint`**: decoy paths (`/.env`, `/.git/config`, ...) on a real
   application's public host, answered by an isolated honey server.
 
@@ -53,9 +57,9 @@ oc -n decoy-system create secret generic decoy-notifications \
 oc -n decoy-system create secret generic decoy-sysdig --from-literal=api-token=...
 
 # 4. Decoys.
-oc apply -f config/samples/decoypolicy.yaml
+oc apply -f config/samples/baits.yaml
 oc apply -f config/samples/honeyendpoints.yaml
-oc get decoypolicies,honeyendpoints
+oc get clusterbaits,clusterplants,honeyendpoints
 ```
 
 `config/openshift` includes:
@@ -64,33 +68,57 @@ oc get decoypolicies,honeyendpoints
 - metrics and alert rules (`config/monitoring`), and sample Grafana
   dashboards (`config/grafana`).
 
-Add `config/sysdig` for Sysdig Secure. `make undeploy` deletes policies and
-endpoints first, so the operator can clean up.
+Add `config/sysdig` for Sysdig Secure. `make undeploy` deletes plants, baits
+and endpoints first, so the operator can clean up.
 
-## DecoyPolicy
+## Baits and plants
 
-See `config/samples/decoypolicy.yaml`.
+See `config/samples/baits.yaml` and
+[docs/operator/features/decoy-credentials.md](docs/operator/features/decoy-credentials.md).
+
+```yaml
+apiVersion: decoy.mattsimons.dev/v1alpha1
+kind: ClusterBait
+metadata: {name: argocd-deployer}
+spec:
+  kubernetesToken: {serviceAccount: {name: argocd-deployer}}
+  conditions: [{namespaceSelector: {matchLabels: {environment: production}}}]
+  response: {quarantine: {enabled: true}}
+---
+apiVersion: decoy.mattsimons.dev/v1alpha1
+kind: Plant
+metadata: {name: web-argocd, namespace: shop}
+spec:
+  baitRef: {name: argocd-deployer}
+  pod: {selector: {matchLabels: {tier: frontend}}, mountPath: /etc/argocd}
+```
 
 | Object | Purpose |
 |---|---|
-| ServiceAccount (e.g. `argocd-deployer`) | The decoy identity. No RoleBindings, `automountServiceAccountToken: false`. |
+| ServiceAccount (e.g. `argocd-deployer`) | A `kubernetesToken` bait's decoy identity, in each namespace it's planted in. No RoleBindings, `automountServiceAccountToken: false`. Kept while the bait exists. |
 | Secret `<sa>-token-xxxxx` | Long-lived token, filled in by Kubernetes. Checked with a TokenReview on every reconcile; a dead token fails `Ready`. |
-| Bait Secrets and ConfigMaps | The token as a kubeconfig or bare token. |
-| Decoy Secrets | Copies of fake cloud keys (for example Canarytokens) you put in `decoy-system`. |
-| Volumes in new pods | Baits mounted read-only into selected workloads (`podInjection`). |
+| Each Plant's copy | A Secret or ConfigMap holding a kubeconfig with the token, or the keys you supplied |
+| Volumes in new pods | Copies mounted read-only into a pod Plant's matching pods, each with its own token |
+
+**Roles:** `decoy-bait-editor` for security; `decoy-plant-editor`, bound in
+a namespace, for its application team. A Plant only takes effect if the
+bait's `conditions` allow its namespace.
 
 **Hiding and ownership:**
 - Decoys carry **no owner references or operator labels**, so an intruder
   sees ordinary objects.
-- The operator records what it created (with UIDs) in the status and in a
-  durable inventory ConfigMap in `decoy-system`. If the status is lost, for
-  example after a backup restore, it recovers from the inventory.
+- The operator records what it created (with UIDs) in the status, and
+  again in an inventory ConfigMap (a bait's identities) or an annotation
+  (a Plant's copy). If the status is lost, for example after a backup
+  restore, it recovers from those.
 - It never modifies or deletes an object whose UID it did not record, and
   it never places decoys in platform namespaces.
+- A bait can't be deleted while Plants refer to it, and its identities
+  outlive its Plants: a copy stolen earlier must still raise the alarm.
 
 **Validation:**
-- Every `podInjection` mount must name a bait or decoy Secret in the same
-  policy.
+- A bait has exactly one generator; a Plant exactly one location.
+- A decoy identity belongs to one ClusterBait.
 - Lists are size-limited.
 - Mounts may not cover the pod's real service-account token.
 
@@ -170,7 +198,7 @@ instances. In each, the operator manages:
 **OpenShift has no audit webhook.** Run the k8saudit Falco on the
 control-plane nodes, reading `/var/log/kube-apiserver/audit.log`.
 
-`AlertsProgrammed` on each policy mirrors falco-operator's status for these
+`AlertsProgrammed` on each bait mirrors falco-operator's status for these
 objects.
 
 ### Sysdig Secure (`config/sysdig`, `--sysdig-url`)
@@ -201,7 +229,7 @@ objects.
     real pipeline: audit log, Falco and its plugins, our rule, the
     receiver.
   - If the alert does not come back within `--heartbeat-timeout`, every
-    policy goes False and `DecoyDetectionBroken` fires.
+    bait goes False and `DecoyDetectionBroken` fires.
   - Verified on kind against: another ruleset shadowing ours
     (`rule_matching: first`), and a wrong CA breaking Falco's TLS.
 - **`Ready`:** decoys in place and their tokens still authenticate
@@ -225,7 +253,7 @@ IPs are reused.
 
 ![Every pod gets its own decoy token: a token copied out of a pod and used elsewhere is traced back to that pod through its ID in the audit log](docs/assets/per-pod-tokens.svg)
 
-**Incidents** (`status.incidents` on the DecoyPolicy or HoneyEndpoint):
+**Incidents** (`status.incidents` on the ClusterBait or HoneyEndpoint):
 - Repeats of the same activity within `--alert-merge-window` (60s; 5 minutes
   for honey hits) become one incident, with `count` and `lastSeen`.
 - A Warning Event goes on the pod or Ingress.
@@ -238,14 +266,14 @@ IPs are reused.
   shutdown.
 - One notification per incident, not per repeat.
 
-**Quarantine** (`response.quarantine` on a DecoyPolicy):
+**Quarantine** (`response.quarantine` on a ClusterBait):
 - **Isolation.** One cluster-wide AdminNetworkPolicy where the API exists,
   otherwise a deny-all NetworkPolicy per namespace.
 - **Detach** (default). The pod is released from its ReplicaSet, the
   Deployment starts a clean replacement, and Services stop routing to it.
   The compromised pod keeps running for forensics.
 - **Guards:**
-  - only pods with this policy's decoy mounted, checked on the live pod;
+  - only pods with a copy of the bait mounted, checked on the live pod;
   - exact attribution only, unless `includeInferred`;
   - never platform namespaces or host-network pods;
   - never a pod created after the alert.
@@ -253,7 +281,7 @@ IPs are reused.
   them; `DecoyPodsQuarantined` fires after a day. Release a pod by removing
   the `decoy.mattsimons.dev/quarantined` label.
 
-**Evidence capture** (`response.capture` on a DecoyPolicy, with
+**Evidence capture** (`response.capture` on a ClusterBait, with
 `config/collector`): a collector on the pod's node archives the files the
 container added or changed, its emptyDir volumes, its processes, and any
 executable deleted from disk, and uploads it to an S3-compatible bucket. The
@@ -279,7 +307,7 @@ ServiceMonitor plus a dedicated scraper token.
 | `DecoyDetectionHeartbeatMissing` | no heartbeat is being reported |
 | `DecoyAlertsDropped` | the alert queue overflowed |
 | `DecoyIncidentsNotRecorded` | incidents fail to be written |
-| `DecoyPolicyNotReady` | decoys aren't all in place |
+| `DecoyNotReady` | a bait or honey endpoint isn't ready |
 | `DecoyAlertsNotProgrammed` | Falco hasn't loaded the rules |
 | `DecoyPodsQuarantined` | quarantined pods older than a day |
 | `DecoyEvidenceCaptureFailed` | an evidence capture failed |
@@ -295,7 +323,7 @@ ConfigMap for the Grafana dashboard sidecar or JSON to import. See
 
 **Bursts.**
 - The receiver answers in milliseconds and queues, merges repeats, writes
-  each policy's incidents in one status update every 2s, and has its own API
+  each bait's incidents in one status update every 2s, and has its own API
   rate limit.
 - Measured on kind:
   - 500 alerts from one source in about 1s, none lost (the first version:
@@ -338,8 +366,8 @@ deletes and label changes; `--kube-api-qps`.
   operator could edit. The operator can read any Secret whose name it knows.
 - **TLS** is verified everywhere by default (Falco, honey server, metrics).
   Tokens in URLs are never logged.
-- **Inventory confidentiality.** The policy and endpoint objects, their
-  inventories and the rules list where every decoy is. The CRDs are not
+- **Inventory confidentiality.** Baits, Plants, endpoints, their
+  inventories and the rules show where decoys are. The CRDs are not
   aggregated into view, edit or admin roles. Keep `decoy-system` and the
   Falco namespaces restricted.
 - **Tokens are never rotated**: an old stolen copy would stop

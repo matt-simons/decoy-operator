@@ -11,7 +11,7 @@ A replica reports ready only when all of these hold:
 | Check | Why |
 |---|---|
 | The webhook server is listening | It serves pod injection and the alert receivers |
-| Informer caches are synced, **on every replica** | The pod-injection webhook reads policies from the cache. Without this, a replica that isn't the leader would create the cache on its first request, which could exceed the webhook's 3s timeout and let the pod through without decoys. |
+| Informer caches are synced, **on every replica** | The pod-injection webhook reads baits and Plants from the cache. Without this, a replica that isn't the leader would create the cache on its first request, which could exceed the webhook's 3s timeout and let the pod through without decoys. |
 | The alert processor is running | Alerts can be accepted |
 
 ## Shutdown
@@ -42,11 +42,12 @@ In the two test rollouts under load that were checked for recording (about
 Decoys carry no owner references or labels, so the operator's record of
 what it owns has to be kept somewhere else:
 
-- in the resource's `status` (`placements`, or `placement` for honey
-  endpoints), with each object's UID;
-- in an **inventory ConfigMap** in `decoy-system`
-  (`decoy-inventory-<policy>`, `decoy-inventory-honey-<endpoint>`). It is
-  owned by the resource and removed with it.
+- in the resource's `status` (a ClusterBait's `identities`, a Plant's
+  `objects`, a HoneyEndpoint's `placement`), with each object's UID;
+- and again: in an **inventory ConfigMap** in `decoy-system` for a
+  ClusterBait or HoneyEndpoint (`decoy-inventory-<bait>`,
+  `decoy-inventory-honey-<endpoint>`), owned by the resource and removed
+  with it; in the `decoy.mattsimons.dev/objects` annotation on a Plant.
 
 If the status is lost, for example after a backup restore that drops it or
 a `kubectl replace`, the operator recovers the record from the inventory.
@@ -64,8 +65,8 @@ confirm both behaviours.
 
 ## Scale
 
-- Up to 4 policies reconcile concurrently. Writes to the shared rules are
-  serialised.
+- Up to 4 baits, and 4 Plants, reconcile concurrently. One writer writes
+  the shared rules, gathering changes for 2 seconds.
 - Namespace events trigger reconciles only on creation, deletion and label
   changes.
 - `--kube-api-qps` (50) sets the controller's API rate; the alert receiver

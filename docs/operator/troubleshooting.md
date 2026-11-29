@@ -3,8 +3,9 @@
 Start from the conditions: they say what's wrong, and usually why.
 
 ```bash
-oc get decoypolicies,honeyendpoints
-oc get decoypolicy <name> -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}'
+oc get clusterbaits,clusterplants,honeyendpoints
+oc get plants -A
+oc get clusterbait <name> -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}'
 oc -n decoy-system logs deploy/decoy-operator | grep -v certwatcher
 ```
 
@@ -36,18 +37,34 @@ decoy use would go unnoticed too.** Check the chain in order:
 7. **Identity.** `decoy-heartbeat` must be in `decoy-allowed-identities`,
    or the operator can't get its token.
 
+## A Plant isn't accepted
+
+`oc -n <namespace> get plant <name>` and its `Accepted` condition:
+
+| Reason | Meaning | Fix |
+|---|---|---|
+| `BaitNotFound` | No ClusterBait has the name in `baitRef` | Fix the name, or ask security for the bait |
+| `NotAllowedByBait` | The bait's `conditions` don't allow this namespace, or it's a platform namespace | Ask security to allow the namespace in the bait's `conditions` |
+| `BaitNotAccepted` | The bait itself is refused, usually `IdentityInUse` | Give each ClusterBait its own service account |
+| `LocationNotSupported` | A `supplied` bait planted as a ConfigMap | Plant it as a Secret |
+| `RulesFull` | The rules for every bait and Plant would be too large (about 7,000 namespaces). Copies already in place stay; new ones aren't placed | Plant in the namespaces that matter most; see [limits](features/decoy-credentials.md#limits) |
+
 ## `Ready` is False
+
+On a Plant or a ClusterBait:
 
 | Message contains | Meaning | Fix |
 |---|---|---|
-| `more than one policy can track` | The policy selects more namespaces than its record can hold (about 1,500). Namespaces that already have decoys keep them; new ones get none | Split the namespaces across several policies, for example by a label |
-| `decoy rules for every policy's namespaces` | The rules that watch every policy's decoys would be too large (about 7,000 namespaces across all policies). Namespaces that already have decoys keep them; new ones get none | Narrow the policies to the namespaces that matter most; splitting policies doesn't help here |
-| `exists and was not created by this policy` | An object with a decoy's name already exists | Rename the bait, or delete the object if it's left over |
+| `exists and was not created by decoy-operator` | An object with the copy's (or identity's) name already exists | Rename the copy, or delete the object if it's left over |
 | `waiting for Kubernetes to populate` | A new token Secret isn't filled in yet | Wait. If it persists, check that kube-controller-manager's token controller is running. |
 | `decoy token no longer authenticates` | The decoy SA was recreated, or the token revoked | Delete the token Secret; the operator creates a new one. The old planted copies are dead. |
 | `decoy-allowed-identities` | The token-guard policy refused the token | Add the SA name to `allowedServiceAccounts` |
-| `allowedNamespaces` / `platform namespaces` | The write-guard policy refused a write | Add the namespace to `allowedNamespaces`, or don't target platform namespaces |
-| `source Secret` | A decoy Secret's `sourceSecretName` doesn't exist in `decoy-system` | Create it |
+| `allowedNamespaces` / `platform namespaces` | The write-guard policy refused a write | Add the namespace to `allowedNamespaces`, or don't plant in platform namespaces |
+| `source Secret` | A `supplied` bait's `secretName` doesn't exist in `decoy-system` | Create it |
+| `Plant(s) still refer to this bait` | The ClusterBait is being deleted, and waits | Delete its Plants and ClusterPlants first |
+
+A ClusterPlant reports the namespaces whose Plant isn't ready in
+`status.failedNamespaces`, with the reason from that Plant.
 
 ## Alerts fire but no incident is recorded
 
@@ -92,21 +109,20 @@ If the collector pods don't start on OpenShift, check that
 
 Helm, GitOps controllers, backup tools and some operators list Secrets as
 part of their work. Add the identity in the incident's `user` to the
-policy's `secretListAlert.excludedUsers` (or a prefix to
+bait's `secretListAlert.excludedUsers` (or a prefix to
 `excludedUserPrefixes`). See [Secret-list alert](features/secret-list.md).
 
 ## Pods get the shared decoy instead of their own
 
 `decoy_perpod_tokens_total{result="failed"}` is rising, and the operator
-logs *"per-pod decoy token; mounting the shared bait instead"* with the
+logs *"per-pod decoy token; mounting the shared copy instead"* with the
 reason:
 
 | Reason contains | Fix |
 |---|---|
 | `decoy-allowed-identities` | Add the decoy service account to `allowedServiceAccounts` |
 | `context deadline exceeded` | The API server was slow during pod creation; the pod still has a (shared) decoy |
-| `exceeded quota` | The namespace's ResourceQuota limits the number of Secrets (`count/secrets`), and each pod's decoy is a Secret | Allow one more Secret per pod for each Secret bait, or set `perPodTokens: false` for that policy |
-| `no jti` | The cluster is older than Kubernetes 1.30; set `perPodTokens: false` |
+| `exceeded quota` | The namespace's ResourceQuota limits the number of Secrets (`count/secrets`), and each pod's decoy is a Secret | Allow one more Secret per pod for each pod plant |
 
 ## Honey paths aren't served
 
@@ -123,7 +139,8 @@ reason:
 - **Only new pods are mutated.** Recreate them:
   `oc rollout restart deployment/<name>`.
 - **Platform namespaces** are never mutated.
-- **The pod must match `podInjection.podSelector`**, and must not carry
+- **The pod must match a Plant's `pod.selector`**, the Plant must be
+  accepted (`oc -n <namespace> get plants`), and the pod must not carry
   `decoy.mattsimons.dev/skip: "true"`.
 - **The webhook fails open:** if the operator was unavailable when the pod
   was created, the pod has no decoys.

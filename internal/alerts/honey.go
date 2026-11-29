@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
+	"github.com/matt-simons/decoy-operator/internal/catalog"
 	"github.com/matt-simons/decoy-operator/internal/honey"
 )
 
@@ -26,7 +27,7 @@ const HoneyPathPrefix = "/honey/"
 // RuleHoneyPath names honey path incidents.
 const RuleHoneyPath = "Decoy Honey Path Hit"
 
-// honeyRepeatWindow: hits from one source on one policy within it are
+// honeyRepeatWindow: hits from one source on one endpoint within it are
 // merged into one incident, so a scanner cannot flush the incident list.
 const honeyRepeatWindow = 5 * time.Minute
 
@@ -89,13 +90,13 @@ func (r *Receiver) traceHit(ctx context.Context, hit honey.Hit) (decoyv1.Inciden
 		inc.Time = metav1.Now()
 	}
 	names := []string{Target("HoneyEndpoint", hit.Endpoint)}
-	var policies decoyv1.DecoyPolicyList
-	if err := r.policyReader().List(ctx, &policies); err != nil {
+	cat, err := catalog.Load(ctx, r.baitReader())
+	if err != nil {
 		return inc, names, err
 	}
 	// Internal sources (SSRF from a pod, say) still name the pod. No
 	// inference from node IPs: here they are usually the router.
-	if err := r.attributeIP(ctx, &inc, policies.Items, false); err != nil {
+	if err := r.attributeIP(ctx, &inc, cat.Baits, false); err != nil {
 		inc.Attribution = "unknown"
 		return inc, names, err
 	}

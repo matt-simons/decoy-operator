@@ -78,7 +78,8 @@ jobs:
       if: failure()
       run: |
         kubectl get pods -A
-        kubectl get decoypolicies,honeyendpoints -o yaml
+        kubectl get clusterbaits,clusterplants,honeyendpoints -o yaml
+        kubectl get plants -A -o yaml
         kubectl -n decoy-system logs -l app.kubernetes.io/name=decoy-operator --tail=300
         kubectl -n falco-audit describe pods -l app.kubernetes.io/instance=falco | grep -A8 -E "^  [a-z-]+:$|Last State" || true
         for p in $(kubectl -n falco-audit get pods -l app.kubernetes.io/instance=falco -o name); do

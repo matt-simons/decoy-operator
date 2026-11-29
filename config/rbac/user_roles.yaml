@@ -1,0 +1,35 @@
+# Roles for people. Neither is aggregated into the built-in view, edit or
+# admin roles: Plants say where decoys are, so only those who manage them
+# should be able to read them.
+#
+# Security: baits, cluster-wide plants, and incidents (in ClusterBait
+# status). Bind with a ClusterRoleBinding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: decoy-bait-editor
+rules:
+- apiGroups: [decoy.mattsimons.dev]
+  resources: [clusterbaits, clusterplants, honeyendpoints]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [decoy.mattsimons.dev]
+  resources: [plants]
+  verbs: [get, list, watch]
+- apiGroups: [decoy.mattsimons.dev]
+  resources: [clusterbaits/status, clusterplants/status, plants/status, honeyendpoints/status, evidencecaptures]
+  verbs: [get, list, watch]
+---
+# Application teams: Plants in their own namespace. Bind with a RoleBinding
+# in that namespace. ClusterBaits are cluster-scoped, so name the ones a
+# team may refer to in the bait's conditions, not here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: decoy-plant-editor
+rules:
+- apiGroups: [decoy.mattsimons.dev]
+  resources: [plants]
+  verbs: [get, list, watch, create, update, patch, delete]
+- apiGroups: [decoy.mattsimons.dev]
+  resources: [plants/status]
+  verbs: [get]

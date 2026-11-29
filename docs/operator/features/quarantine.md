@@ -7,7 +7,7 @@ stolen token being used.
 
 ```yaml
 apiVersion: decoy.mattsimons.dev/v1alpha1
-kind: DecoyPolicy
+kind: ClusterBait
 spec:
   response:
     quarantine:
@@ -50,7 +50,7 @@ When an alert is traced to a pod that qualifies (see [Guards](#guards)):
 
 | Guard | Why |
 |---|---|
-| **Only pods with this policy's decoy mounted**, checked on the live pod | A forged or misattributed alert cannot isolate an arbitrary workload. A pod that used a decoy token handed to it from elsewhere is reported, not quarantined. |
+| **Only pods with a copy of this bait mounted**, checked on the live pod | A forged or misattributed alert cannot isolate an arbitrary workload. A pod that used a decoy token handed to it from elsewhere is reported, not quarantined. |
 | **Exact attribution only** (`falco`, `pod-ip`, or a [per-pod token](pod-injection.md#per-pod-tokens) naming the pod), unless `includeInferred: true` | `node-decoy-mount` is an inference ([attribution](attribution.md)). |
 | **A per-pod token acts on the pod it was taken from** | Wherever the token is used, that pod is the compromised one. |
 | **Never on Secret reads or lists by inference** | The caller used its own identity, so a decoy mount on the same node says nothing about it. |
@@ -83,4 +83,4 @@ selects all pods (`podSelector: {}`). Prefer AdminNetworkPolicy.
 
 - [Alert attribution](attribution.md)
 - [Incidents and notifications](incidents.md)
-- [API reference: `response.quarantine`](../reference/api.md#decoypolicy-spec)
+- [API reference: `response.quarantine`](../reference/api.md#clusterbait-spec)

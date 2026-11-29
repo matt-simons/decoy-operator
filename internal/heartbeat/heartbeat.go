@@ -5,7 +5,7 @@
 // nothing ever fires. So the operator periodically uses a dedicated
 // heartbeat decoy credential itself, with a unique nonce in the request
 // path, and waits for its own alert to come back through the whole chain.
-// The result is the DetectionVerified condition on every policy and the
+// The result is the DetectionVerified condition on every ClusterBait and the
 // decoy_detection_heartbeat_* metrics.
 //
 // Every API server instance writes its own audit log, and a cluster can
@@ -52,7 +52,7 @@ const (
 	tokenSecretName    = "decoy-heartbeat-token"
 	// ConfigMapName records the latest nonce seen by any replica.
 	ConfigMapName = "decoy-heartbeat"
-	// Condition is set on every DecoyPolicy.
+	// Condition is set on every ClusterBait.
 	Condition = "DetectionVerified"
 )
 
@@ -274,7 +274,7 @@ func (h *Runner) Start(ctx context.Context) error {
 }
 
 // Once sends one heartbeat through every API server instance and records
-// the result on every policy.
+// the result on every ClusterBait.
 func (h *Runner) Once(ctx context.Context) {
 	register()
 	cond := metav1.Condition{Type: Condition}
@@ -428,13 +428,13 @@ func (h *Runner) send(ctx context.Context, t Target, token, path string) error {
 }
 
 func (h *Runner) setCondition(ctx context.Context, cond metav1.Condition) error {
-	var list decoyv1.DecoyPolicyList
+	var list decoyv1.ClusterBaitList
 	if err := h.Reader.List(ctx, &list); err != nil {
 		return err
 	}
 	for _, p := range list.Items {
 		err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			var cur decoyv1.DecoyPolicy
+			var cur decoyv1.ClusterBait
 			if err := h.Reader.Get(ctx, client.ObjectKey{Name: p.Name}, &cur); err != nil {
 				return err
 			}

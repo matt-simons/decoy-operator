@@ -17,22 +17,24 @@ import (
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
 )
 
-// The inventory is a durable copy of what a policy created, kept in a
-// ConfigMap in the operator's namespace. Decoys carry no owner references
-// or labels, so the policy's status is otherwise the only record; status is
-// easily lost (a backup restore that drops it, a `kubectl replace`). If the
-// status has no record, the operator recovers it from the inventory, so it
-// can still update and clean up its decoys. The ConfigMap is owned by the
-// policy and removed with it.
+// The inventory is a durable copy of what a ClusterBait (its identities) or
+// HoneyEndpoint created, kept in a ConfigMap in the operator's namespace.
+// Decoys carry no owner references or labels, so the status is otherwise
+// the only record; status is easily lost (a backup restore that drops it,
+// a `kubectl replace`). If the status has no record, the operator recovers
+// it from the inventory, so it can still update and clean up its decoys.
+// The ConfigMap is owned by the resource and removed with it. (A Plant
+// keeps its copy of the record in an annotation on itself.)
 
 const (
 	inventoryKey      = "inventory.json"
-	kindDecoyPolicy   = "DecoyPolicy"
+	kindClusterBait   = "ClusterBait"
 	kindHoneyEndpoint = "HoneyEndpoint"
 )
 
 type inventory struct {
 	Placements []decoyv1.Placement `json:"placements,omitempty"`
+	Identities []decoyv1.Identity  `json:"identities,omitempty"`
 }
 
 func inventoryName(kind, owner string) string {
@@ -50,7 +52,7 @@ func inventoryName(kind, owner string) string {
 
 // loadInventory returns the inventory written for this very object (same
 // UID), or nil.
-func (r *DecoyPolicyReconciler) loadInventory(ctx context.Context, kind, name string, uid types.UID) (*inventory, error) {
+func (r *Core) loadInventory(ctx context.Context, kind, name string, uid types.UID) (*inventory, error) {
 	var cm corev1.ConfigMap
 	err := r.Reader.Get(ctx, client.ObjectKey{Namespace: r.OperatorNamespace, Name: inventoryName(kind, name)}, &cm)
 	if apierrors.IsNotFound(err) {
@@ -69,25 +71,25 @@ func (r *DecoyPolicyReconciler) loadInventory(ctx context.Context, kind, name st
 	return &inv, nil
 }
 
-// recoverStatus fills a DecoyPolicy's empty ownership record from its
-// inventory.
-func (r *DecoyPolicyReconciler) recoverStatus(ctx context.Context, policy *decoyv1.DecoyPolicy) error {
-	if len(policy.Status.Placements) > 0 {
+// recoverIdentities fills a ClusterBait's empty record of identities from
+// its inventory.
+func (r *Core) recoverIdentities(ctx context.Context, bait *decoyv1.ClusterBait) error {
+	if len(bait.Status.Identities) > 0 {
 		return nil
 	}
-	inv, err := r.loadInventory(ctx, kindDecoyPolicy, policy.Name, policy.UID)
-	if err != nil || inv == nil || len(inv.Placements) == 0 {
+	inv, err := r.loadInventory(ctx, kindClusterBait, bait.Name, bait.UID)
+	if err != nil || inv == nil || len(inv.Identities) == 0 {
 		return err
 	}
-	policy.Status.Placements = inv.Placements
-	log.FromContext(ctx).Info("status had no record of created decoys; recovered it from the inventory", "namespaces", len(inv.Placements))
+	bait.Status.Identities = inv.Identities
+	log.FromContext(ctx).Info("status had no record of decoy identities; recovered it from the inventory", "namespaces", len(inv.Identities))
 	return nil
 }
 
 // saveInventory writes the ownership record if it changed. The ConfigMap is
-// owned by the DecoyPolicy or HoneyEndpoint and removed with it.
-func (r *DecoyPolicyReconciler) saveInventory(ctx context.Context, kind, name string, uid types.UID, placements []decoyv1.Placement) error {
-	raw, err := json.Marshal(inventory{Placements: placements})
+// owned by the ClusterBait or HoneyEndpoint and removed with it.
+func (r *Core) saveInventory(ctx context.Context, kind, name string, uid types.UID, inv inventory) error {
+	raw, err := json.Marshal(inv)
 	if err != nil {
 		return err
 	}

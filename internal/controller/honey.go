@@ -68,7 +68,7 @@ func honeyName(e decoyv1.HoneyEndpointSpec) string {
 // honeyPodEndpoints lists the honey server pods' addresses by family. An
 // EndpointSlice holds one address family, so dual-stack and IPv6 clusters
 // need one slice per family.
-func (r *DecoyPolicyReconciler) honeyPodEndpoints(ctx context.Context) (map[discoveryv1.AddressType][]discoveryv1.Endpoint, error) {
+func (r *Core) honeyPodEndpoints(ctx context.Context) (map[discoveryv1.AddressType][]discoveryv1.Endpoint, error) {
 	var pods corev1.PodList
 	if err := r.Client.List(ctx, &pods, client.InNamespace(r.HoneyNamespace),
 		client.MatchingLabels{HoneyPodLabel: HoneyPodLabelValue}); err != nil {
@@ -125,7 +125,7 @@ func honeySliceName(name string, family discoveryv1.AddressType) string {
 // placeHoney ensures the Service, EndpointSlices and Ingress for one honey
 // endpoint, and removes what is no longer wanted (including everything in
 // a namespace the endpoint no longer uses).
-func (r *DecoyPolicyReconciler) placeHoney(ctx context.Context, he *decoyv1.HoneyEndpoint) (*decoyv1.Placement, []string) {
+func (r *Core) placeHoney(ctx context.Context, he *decoyv1.HoneyEndpoint) (*decoyv1.Placement, []string) {
 	var problems []string
 	eps, err := r.honeyPodEndpoints(ctx)
 	if err != nil {
@@ -180,7 +180,7 @@ func (r *DecoyPolicyReconciler) placeHoney(ctx context.Context, he *decoyv1.Hone
 }
 
 // honeyStep ensures one honey object and records it.
-func (r *DecoyPolicyReconciler) honeyStep(pl *decoyv1.Placement, desired map[string]bool, tracked map[string]string, problems *[]string, ns, kind, name string, fn func() (decoyv1.ObjectRef, error)) {
+func (r *Core) honeyStep(pl *decoyv1.Placement, desired map[string]bool, tracked map[string]string, problems *[]string, ns, kind, name string, fn func() (decoyv1.ObjectRef, error)) {
 	desired[kind+"/"+name] = true
 	ref, err := fn()
 	if err != nil {
@@ -193,7 +193,7 @@ func (r *DecoyPolicyReconciler) honeyStep(pl *decoyv1.Placement, desired map[str
 	pl.Objects = append(pl.Objects, ref)
 }
 
-func (r *DecoyPolicyReconciler) ensureHoneyService(ctx context.Context, ns, name string, tracked map[string]string) (decoyv1.ObjectRef, error) {
+func (r *Core) ensureHoneyService(ctx context.Context, ns, name string, tracked map[string]string) (decoyv1.ObjectRef, error) {
 	want := []corev1.ServicePort{{Name: "http", Port: 80, TargetPort: intstr.FromInt32(honeyPort), Protocol: corev1.ProtocolTCP}}
 	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
 	return r.ensure(ctx, kindService, svc, tracked, func(o client.Object) bool {
@@ -213,7 +213,7 @@ func (r *DecoyPolicyReconciler) ensureHoneyService(ctx context.Context, ns, name
 	})
 }
 
-func (r *DecoyPolicyReconciler) ensureHoneyEndpointSlice(ctx context.Context, ns, service, name string, family discoveryv1.AddressType, eps []discoveryv1.Endpoint, tracked map[string]string) (decoyv1.ObjectRef, error) {
+func (r *Core) ensureHoneyEndpointSlice(ctx context.Context, ns, service, name string, family discoveryv1.AddressType, eps []discoveryv1.Endpoint, tracked map[string]string) (decoyv1.ObjectRef, error) {
 	port, proto, portName := int32(honeyPort), corev1.ProtocolTCP, "http"
 	es := &discoveryv1.EndpointSlice{
 		ObjectMeta:  metav1.ObjectMeta{Name: name, Namespace: ns},
@@ -248,7 +248,7 @@ func (r *DecoyPolicyReconciler) ensureHoneyEndpointSlice(ctx context.Context, ns
 	})
 }
 
-func (r *DecoyPolicyReconciler) ensureHoneyIngress(ctx context.Context, ns, name string, e decoyv1.HoneyEndpointSpec, tracked map[string]string) (decoyv1.ObjectRef, error) {
+func (r *Core) ensureHoneyIngress(ctx context.Context, ns, name string, e decoyv1.HoneyEndpointSpec, tracked map[string]string) (decoyv1.ObjectRef, error) {
 	exact := networkingv1.PathTypeExact
 	var paths []networkingv1.HTTPIngressPath
 	for _, p := range e.Paths {
@@ -283,7 +283,7 @@ func (r *DecoyPolicyReconciler) ensureHoneyIngress(ctx context.Context, ns, name
 // syncHoneyConfig writes the honey server's configuration from every
 // HoneyEndpoint. override replaces the cached copy of one (dropped if it is
 // being deleted).
-func (r *DecoyPolicyReconciler) syncHoneyConfig(ctx context.Context, override *decoyv1.HoneyEndpoint) error {
+func (r *Core) syncHoneyConfig(ctx context.Context, override *decoyv1.HoneyEndpoint) error {
 	if r.HoneyNamespace == "" {
 		return nil
 	}
@@ -361,10 +361,10 @@ func (r *DecoyPolicyReconciler) syncHoneyConfig(ctx context.Context, override *d
 }
 
 // HoneyEndpointReconciler places honey endpoints. It shares the decoy
-// object handling (UID-checked ownership, inventory) with the DecoyPolicy
-// reconciler.
+// object handling (UID-checked ownership, inventory) with the other decoy
+// controllers.
 type HoneyEndpointReconciler struct {
-	*DecoyPolicyReconciler
+	*Core
 }
 
 // +kubebuilder:rbac:groups=decoy.mattsimons.dev,resources=honeyendpoints,verbs=get;list;watch;update;patch
@@ -439,7 +439,7 @@ func (r *HoneyEndpointReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	if placement != nil {
 		placements = []decoyv1.Placement{*placement}
 	}
-	if err := r.saveInventory(ctx, kindHoneyEndpoint, he.Name, he.UID, placements); err != nil {
+	if err := r.saveInventory(ctx, kindHoneyEndpoint, he.Name, he.UID, inventory{Placements: placements}); err != nil {
 		return ctrl.Result{}, fmt.Errorf("write inventory: %w", err)
 	}
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -455,7 +455,7 @@ func (r *HoneyEndpointReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	policyCondition.WithLabelValues("honeyendpoint/"+he.Name, "Ready").Set(map[bool]float64{true: 1, false: 0}[cond.Status == metav1.ConditionTrue])
+	setConditionGauge("HoneyEndpoint", he.Name, cond)
 	return ctrl.Result{RequeueAfter: driftCheckInterval}, nil
 }
 

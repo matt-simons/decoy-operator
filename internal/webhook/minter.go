@@ -26,8 +26,8 @@ func init() { metrics.Registry.MustRegister(perPodIssued) }
 // +kubebuilder:rbac:groups="",resources=serviceaccounts/token,verbs=create
 
 // Minter gives a pod its own decoy token: it requests a new token for the
-// decoy service account and stores it, in the bait's format, in a Secret
-// named after the token's ID. The admission policy decoy-operator-token-guard
+// decoy service account and stores it, as a kubeconfig, in a Secret named
+// after the token's ID. The admission policy decoy-operator-token-guard
 // limits token requests to the decoy identities.
 type Minter struct {
 	// Client writes with its own rate limit, not through a cache.
@@ -41,29 +41,30 @@ type Minter struct {
 	Timeout time.Duration
 }
 
-// Issue creates the pod's Secret and returns its name.
-func (m *Minter) Issue(ctx context.Context, pod *corev1.Pod, namespace string, pol *decoyv1.DecoyPolicy, b decoyv1.Bait) (string, error) {
-	if pol.Spec.ServiceAccount == nil {
-		return "", fmt.Errorf("policy %s has no service account", pol.Name)
+// Issue creates the pod's own copy of a bait and returns its name.
+func (m *Minter) Issue(ctx context.Context, pod *corev1.Pod, namespace string, bait *decoyv1.ClusterBait, plant *decoyv1.Plant) (string, error) {
+	sa := bait.Spec.ServiceAccountName()
+	if sa == "" {
+		return "", fmt.Errorf("ClusterBait %s has no decoy identity", bait.Name)
 	}
 	ctx, cancel := context.WithTimeout(ctx, m.Timeout)
 	defer cancel()
-	sa := pol.Spec.ServiceAccount.Name
 	token, claims, err := MintToken(ctx, m.Client, namespace, sa, m.Lifetime)
 	if err != nil {
 		return "", err
 	}
-	key, content, err := decoy.BaitContent(b, m.KubeconfigServer, m.CAData, namespace, sa, token)
+	data, err := decoy.KubeconfigCopy(m.KubeconfigServer, m.CAData, namespace, sa, token)
 	if err != nil {
 		return "", err
 	}
+	md := plant.Spec.Pod.Metadata
 	sec := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace, Name: decoy.PerPodSecretName(b.Name, claims.JTI),
-			Labels: b.Metadata.Labels, Annotations: b.Metadata.Annotations,
+			Namespace: namespace, Name: decoy.PerPodSecretName(plant.PodSecretName(), claims.JTI),
+			Labels: md.Labels, Annotations: md.Annotations,
 		},
 		Type: corev1.SecretTypeOpaque,
-		Data: map[string][]byte{key: []byte(content)},
+		Data: data,
 	}
 	// Deleted with the pod's owner until the sweep ties it to the pod
 	// itself (its name and UID aren't known yet).

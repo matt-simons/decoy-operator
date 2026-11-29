@@ -34,7 +34,7 @@ For platform and security teams **running** decoy-operator.
 
 ## Reference
 
-- [API](reference/api.md): every `DecoyPolicy` and `HoneyEndpoint` field,
+- [API](reference/api.md): every `ClusterBait`, `Plant`, `ClusterPlant` and `HoneyEndpoint` field,
   generated from the CRDs.
 - [Command-line flags](reference/flags.md): generated from the binary.
 - [Metrics](reference/metrics.md)

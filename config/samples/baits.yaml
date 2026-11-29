@@ -1,0 +1,87 @@
+# Plants an "ArgoCD deployer" identity with no permissions in team-payments
+# and every production namespace, as a kubeconfig mounted into web-facing
+# pods, where an attacker who gets code execution looks first. Each pod
+# gets its own token, so a stolen copy names the pod it was taken from.
+# Any API call with the token, or any read of the mounted file, raises an
+# alert.
+#
+# Select namespaces with labels you already use. A label such as
+# "decoys=enabled" would tell an intruder where the traps are.
+#
+# Security owns the ClusterBait (what the credential is, where it may go,
+# and the response) and the ClusterPlant (where it goes across the cluster).
+# Application teams can plant it themselves with a Plant: see the end.
+apiVersion: decoy.mattsimons.dev/v1alpha1
+kind: ClusterBait
+metadata:
+  name: argocd-deployer
+spec:
+  kubernetesToken:
+    serviceAccount:
+      name: argocd-deployer          # must be in decoy-allowed-identities
+      metadata:
+        labels:
+          app.kubernetes.io/part-of: argocd
+  # Namespaces it may be planted in.
+  conditions:
+  - namespaces: [team-payments]
+  - namespaceSelector:
+      matchLabels:
+        environment: production
+  # Isolate the pod a decoy alert is traced to (needs --alert-receiver).
+  # Only pods with a copy of this bait mounted, never platform namespaces
+  # or host-network pods. The pod keeps running for forensics.
+  response:
+    quarantine:
+      enabled: true
+      detach: true            # let the Deployment replace it; drop it from Services
+      includeInferred: false  # true also acts on node-IP inference (see README)
+---
+# Mounts the bait into every frontend pod of the selected namespaces.
+# Needs the webhook: install with  oc apply -k config/injection
+apiVersion: decoy.mattsimons.dev/v1alpha1
+kind: ClusterPlant
+metadata:
+  name: argocd-deployer
+spec:
+  namespaces: [team-payments]
+  namespaceSelector:
+    matchLabels:
+      environment: production
+  plantSpec:
+    baitRef:
+      name: argocd-deployer
+    pod:
+      selector:
+        matchLabels:
+          tier: frontend
+      mountPath: /etc/argocd             # appears as /etc/argocd/kubeconfig
+      secretName: argocd-deployer-kubeconfig
+      volumeName: argocd-config
+# An application team planting it in their own namespace instead, as a
+# Secret (needs the decoy-plant-editor role there):
+#
+#   apiVersion: decoy.mattsimons.dev/v1alpha1
+#   kind: Plant
+#   metadata:
+#     name: ci-kubeconfig
+#     namespace: team-payments
+#   spec:
+#     baitRef:
+#       name: argocd-deployer
+#     secret:
+#       name: ci-deployer-kubeconfig
+#
+# A credential you supply (fake cloud keys from a dedicated account with no
+# permissions, say) is a bait too. Create the source Secret in decoy-system
+# first:
+#   oc -n decoy-system create secret generic canary-aws \
+#     --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=...
+#
+#   apiVersion: decoy.mattsimons.dev/v1alpha1
+#   kind: ClusterBait
+#   metadata:
+#     name: s3-backup
+#   spec:
+#     supplied:
+#       secretName: canary-aws

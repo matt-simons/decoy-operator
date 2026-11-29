@@ -43,7 +43,7 @@ func TestClusterWideSecretListOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("%d incidents for a cluster-wide list nobody asked for", n)
 	}
 
-	var pol decoyv1.DecoyPolicy
+	var pol decoyv1.ClusterBait
 	if err := f.c.Get(context.Background(), client.ObjectKey{Name: "argocd-deployer"}, &pol); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestClusterWideSecretListOnlyWhenAsked(t *testing.T) {
 // identity, not the decoy.
 func TestSecretListFromNodeIPIsNotInferred(t *testing.T) {
 	f := newFixture(t)
-	var pol decoyv1.DecoyPolicy
+	var pol decoyv1.ClusterBait
 	if err := f.c.Get(context.Background(), client.ObjectKey{Name: "argocd-deployer"}, &pol); err != nil {
 		t.Fatal(err)
 	}

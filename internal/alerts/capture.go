@@ -11,6 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
+	"github.com/matt-simons/decoy-operator/internal/catalog"
 )
 
 // +kubebuilder:rbac:groups=decoy.mattsimons.dev,resources=evidencecaptures,verbs=get;list;watch;create
@@ -25,16 +26,12 @@ type EvidenceRequester struct {
 }
 
 // captureFor returns the capture settings that apply to an incident, and
-// the policy they come from.
-func captureFor(policies []decoyv1.DecoyPolicy, inc decoyv1.Incident) (*decoyv1.CaptureSpec, string) {
-	for _, p := range policies {
-		if p.Spec.Response == nil || p.Spec.Response.Capture == nil || !p.Spec.Response.Capture.Enabled {
-			continue
-		}
-		for _, pl := range p.Status.Placements {
-			if pl.Namespace == inc.Namespace {
-				return p.Spec.Response.Capture, p.Name
-			}
+// the bait they come from: the first of the incident's baits with capture
+// on.
+func captureFor(baits []*catalog.Bait) (*decoyv1.CaptureSpec, string) {
+	for _, b := range baits {
+		if r := b.Spec.Response; r != nil && r.Capture != nil && r.Capture.Enabled {
+			return r.Capture, b.Name
 		}
 	}
 	return nil, ""
@@ -56,12 +53,12 @@ func CaptureName(pod *corev1.Pod) string {
 
 // MaybeCapture requests a capture of the incident's pod, under the same
 // checks as quarantine. It returns what was done, or "" if nothing applied.
-func (e *EvidenceRequester) MaybeCapture(ctx context.Context, policies []decoyv1.DecoyPolicy, inc decoyv1.Incident) (string, error) {
-	spec, policy := captureFor(policies, inc)
+func (e *EvidenceRequester) MaybeCapture(ctx context.Context, baits []*catalog.Bait, inc decoyv1.Incident) (string, error) {
+	spec, bait := captureFor(baits)
 	if spec == nil {
 		return "", nil
 	}
-	pod, refused, err := eligiblePod(ctx, e.Reader, e.Namespace, policies, inc, spec.IncludeInferred, "no evidence captured")
+	pod, refused, err := eligiblePod(ctx, e.Reader, e.Namespace, baits, inc, spec.IncludeInferred, "no evidence captured")
 	if pod == nil || err != nil {
 		return refused, err
 	}
@@ -82,7 +79,7 @@ func (e *EvidenceRequester) MaybeCapture(ctx context.Context, policies []decoyv1
 			NodeName:   pod.Spec.NodeName,
 			Pod:        decoyv1.CapturedPod{Namespace: pod.Namespace, Name: pod.Name, UID: string(pod.UID)},
 			Containers: containers,
-			Source:     Target("DecoyPolicy", policy),
+			Source:     Target("ClusterBait", bait),
 			Incident:   inc.ID,
 			Rule:       inc.Rule,
 		},

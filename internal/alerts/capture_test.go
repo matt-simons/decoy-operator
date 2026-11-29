@@ -20,7 +20,7 @@ const testCID = "cri-o://0123456789abcdef0123456789abcdef0123456789abcdef0123456
 func enableCapture(t *testing.T, f *fixture, quarantine bool) *corev1.Pod {
 	t.Helper()
 	ctx := context.Background()
-	var pol decoyv1.DecoyPolicy
+	var pol decoyv1.ClusterBait
 	if err := f.c.Get(ctx, client.ObjectKey{Name: "argocd-deployer"}, &pol); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestCaptureRequested(t *testing.T) {
 	ec := ecs[0]
 	if ec.Labels[decoyv1.NodeLabel] != "worker-1" || ec.Spec.NodeName != "worker-1" ||
 		ec.Spec.Pod != (decoyv1.CapturedPod{Namespace: "shop", Name: "web-1", UID: string(p.UID)}) ||
-		ec.Spec.Source != "DecoyPolicy/argocd-deployer" || ec.Spec.Incident != inc.ID || inc.ID == "" {
+		ec.Spec.Source != "ClusterBait/argocd-deployer" || ec.Spec.Incident != inc.ID || inc.ID == "" {
 		t.Fatalf("capture %+v (incident %s)", ec, inc.ID)
 	}
 	c := ec.Spec.Containers

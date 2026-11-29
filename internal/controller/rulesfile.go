@@ -53,7 +53,7 @@ type rulesfileTarget struct {
 	content         func(falco.Inventory) []map[string]any
 }
 
-func (r *DecoyPolicyReconciler) rulesfileTargets() []rulesfileTarget {
+func (r *Core) rulesfileTargets() []rulesfileTarget {
 	var t []rulesfileTarget
 	if r.FalcoAuditNamespace != "" {
 		t = append(t, rulesfileTarget{r.FalcoAuditNamespace, AuditRulesfileName, falco.AuditRulesfile})
@@ -88,7 +88,7 @@ const (
 
 // ensureCABundle creates the CA bundle ConfigMap if missing. It never
 // overwrites the data: service-ca or an administrator owns that.
-func (r *DecoyPolicyReconciler) ensureCABundle(ctx context.Context, ns string) error {
+func (r *Core) ensureCABundle(ctx context.Context, ns string) error {
 	var cm corev1.ConfigMap
 	err := r.Reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: CABundleConfigMap}, &cm)
 	if !apierrors.IsNotFound(err) {
@@ -107,7 +107,7 @@ func (r *DecoyPolicyReconciler) ensureCABundle(ctx context.Context, ns string) e
 
 // alertsConfig is the Falco configuration that sends every alert, as JSON,
 // to the operator's receiver.
-func (r *DecoyPolicyReconciler) alertsConfig() map[string]any {
+func (r *Core) alertsConfig() map[string]any {
 	// keep_alive: one connection per Falco instance instead of a new one
 	// per alert. New connections at a high rate collide on reused source
 	// ports in connection tracking and some SYNs are lost; measured on kind,
@@ -143,7 +143,7 @@ func jsonValue(v any) (any, error) {
 }
 
 // syncRulesfiles writes the decoy rules into falco-operator Rulesfiles.
-func (r *DecoyPolicyReconciler) syncRulesfiles(ctx context.Context, inv falco.Inventory) error {
+func (r *Core) syncRulesfiles(ctx context.Context, inv falco.Inventory) error {
 	var errs []error
 	for _, t := range r.rulesfileTargets() {
 		if err := r.syncRulesfile(ctx, t, inv); err != nil {
@@ -172,7 +172,7 @@ func (r *DecoyPolicyReconciler) syncRulesfiles(ctx context.Context, inv falco.In
 
 // ensureArtifact creates or updates a falco-operator artifact this operator
 // manages, setting the given spec fields.
-func (r *DecoyPolicyReconciler) ensureArtifact(ctx context.Context, gvk schema.GroupVersionKind, ns, name string, want map[string]any) error {
+func (r *Core) ensureArtifact(ctx context.Context, gvk schema.GroupVersionKind, ns, name string, want map[string]any) error {
 	cur := newArtifact(gvk, ns, name)
 	err := r.Reader.Get(ctx, client.ObjectKeyFromObject(cur), cur)
 	switch {
@@ -205,7 +205,7 @@ func (r *DecoyPolicyReconciler) ensureArtifact(ctx context.Context, gvk schema.G
 	return r.Client.Update(ctx, cur)
 }
 
-func (r *DecoyPolicyReconciler) syncRulesfile(ctx context.Context, t rulesfileTarget, inv falco.Inventory) error {
+func (r *Core) syncRulesfile(ctx context.Context, t rulesfileTarget, inv falco.Inventory) error {
 	rules, err := jsonValue(t.content(inv))
 	if err != nil {
 		return err
@@ -217,7 +217,7 @@ func (r *DecoyPolicyReconciler) syncRulesfile(ctx context.Context, t rulesfileTa
 
 // alertsCondition summarises the Rulesfiles' status as reported by
 // falco-operator. It returns nil when no Falco namespaces are configured.
-func (r *DecoyPolicyReconciler) alertsCondition(ctx context.Context, generation int64, syncErr error) *metav1.Condition {
+func (r *Core) alertsCondition(ctx context.Context, generation int64, syncErr error) *metav1.Condition {
 	targets := r.rulesfileTargets()
 	if len(targets) == 0 {
 		return nil

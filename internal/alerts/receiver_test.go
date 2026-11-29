@@ -3,9 +3,13 @@ package alerts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"net/http"
 	"net/http/httptest"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
+	"github.com/matt-simons/decoy-operator/internal/catalog"
 	"github.com/matt-simons/decoy-operator/internal/falco"
 	"github.com/matt-simons/decoy-operator/internal/heartbeat"
 )
@@ -54,13 +59,24 @@ func newFixture(t *testing.T) *fixture {
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
 	_ = decoyv1.AddToScheme(s)
-	pol := &decoyv1.DecoyPolicy{
+	// The argocd-deployer bait, planted in shop's pods (shared copy
+	// argocd-deployer-kubeconfig), with its identity there.
+	pol := &decoyv1.ClusterBait{
 		ObjectMeta: metav1.ObjectMeta{Name: "argocd-deployer"},
-		Status: decoyv1.DecoyPolicyStatus{Placements: []decoyv1.Placement{{
-			Namespace: "shop",
-			Username:  "system:serviceaccount:shop:argocd-deployer",
-			Objects:   []decoyv1.ObjectRef{{Kind: "Secret", Name: "argocd-deployer-kubeconfig", UID: "1"}},
+		Spec: decoyv1.ClusterBaitSpec{KubernetesToken: &decoyv1.KubernetesTokenGenerator{
+			ServiceAccount: decoyv1.DecoyServiceAccount{Name: "argocd-deployer"}}},
+		Status: decoyv1.ClusterBaitStatus{Identities: []decoyv1.Identity{{
+			Namespace: "shop", ServiceAccountUID: "sa", TokenSecret: "argocd-deployer-token-x2k9p", TokenSecretUID: "tok",
 		}}},
+	}
+	plant := &decoyv1.Plant{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web-argocd"},
+		Spec: decoyv1.PlantSpec{BaitRef: decoyv1.BaitRef{Name: "argocd-deployer"}, Pod: &decoyv1.PodLocation{
+			MountPath: "/etc/argocd", SecretName: "argocd-deployer-kubeconfig", VolumeName: "argocd-config"}},
+		Status: decoyv1.PlantStatus{
+			Conditions: []metav1.Condition{{Type: catalog.ConditionAccepted, Status: metav1.ConditionTrue, Reason: "Accepted", LastTransitionTime: metav1.Now()}},
+			Objects:    []decoyv1.ObjectRef{{Kind: "Secret", Name: "argocd-deployer-kubeconfig", UID: "1"}},
+		},
 	}
 	he := &decoyv1.HoneyEndpoint{ObjectMeta: metav1.ObjectMeta{Name: "shop-web"}}
 	node := &corev1.Node{
@@ -68,8 +84,8 @@ func newFixture(t *testing.T) *fixture {
 		Status:     corev1.NodeStatus{Addresses: []corev1.NodeAddress{{Type: corev1.NodeInternalIP, Address: "10.0.0.5"}}},
 	}
 	c := fake.NewClientBuilder().WithScheme(s).
-		WithStatusSubresource(&decoyv1.DecoyPolicy{}, &decoyv1.HoneyEndpoint{}).
-		WithObjects(pol, he, node,
+		WithStatusSubresource(&decoyv1.ClusterBait{}, &decoyv1.HoneyEndpoint{}).
+		WithObjects(pol, plant, he, node,
 			pod("shop", "web-7d9", "10.244.1.7", false, decoyVolume()),
 			pod("shop", "worker-55b", "10.244.1.8", false),
 			pod("monitoring", "node-exporter", "10.0.0.5", true),
@@ -99,7 +115,7 @@ func (f *fixture) post(t *testing.T, path string, a any) *httptest.ResponseRecor
 
 func (f *fixture) incidents(t *testing.T) []decoyv1.Incident {
 	t.Helper()
-	var p decoyv1.DecoyPolicy
+	var p decoyv1.ClusterBait
 	if err := f.c.Get(context.Background(), client.ObjectKey{Name: "argocd-deployer"}, &p); err != nil {
 		t.Fatal(err)
 	}
@@ -320,6 +336,39 @@ func TestShutdownFinishesQueuedWorkAndRejectsNew(t *testing.T) {
 	}
 	if p.Ready(nil) == nil {
 		t.Fatal("must not be ready after shutdown")
+	}
+}
+
+// At shutdown the final write can lose a run of conflicts (the new leader
+// writing the same status as it starts): it is retried until it lands, or
+// the merged counts would be lost with the process.
+func TestShutdownRetriesConflictingWrites(t *testing.T) {
+	f := newFixture(t)
+	f.r.Recorder = nil
+	conflicts := 12 // more than one write's own retries
+	c := interceptor.NewClient(f.c.(client.WithWatch), interceptor.Funcs{
+		SubResourceUpdate: func(ctx context.Context, c client.Client, sub string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			if conflicts > 0 {
+				conflicts--
+				return apierrors.NewConflict(schema.GroupResource{Resource: "clusterbaits"}, obj.GetName(), errors.New("changed"))
+			}
+			return c.SubResource(sub).Update(ctx, obj, opts...)
+		},
+	})
+	p := &Processor{Trace: f.r.Trace, Client: c, Log: logr.Discard(), Workers: 1, FlushInterval: time.Hour, DrainTimeout: 10 * time.Second}
+	f.r.Processor = p
+	for range 7 {
+		b, _ := json.Marshal(credentialUsed("203.0.113.9"))
+		f.r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, PathPrefix+token, strings.NewReader(string(b))))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = p.Start(ctx); close(done) }()
+	cancel()
+	<-done
+	incs := f.incidents(t)
+	if conflicts != 0 || len(incs) != 1 || incs[0].Count != 7 {
+		t.Fatalf("after shutdown: %d conflicts left, incidents %+v", conflicts, incs)
 	}
 }
 

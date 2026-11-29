@@ -317,7 +317,7 @@ spec:
               placement:
                 description: |-
                   Placement records the objects created (Ingress, Service,
-                  EndpointSlices), as for DecoyPolicy.
+                  EndpointSlices), as a Plant records its copies.
                 properties:
                   namespace:
                     type: string

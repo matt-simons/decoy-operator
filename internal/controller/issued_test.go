@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
+	"github.com/matt-simons/decoy-operator/internal/catalog"
 	"github.com/matt-simons/decoy-operator/internal/decoy"
 )
 
@@ -34,18 +35,24 @@ const decoySub = "system:serviceaccount:shop:argocd-deployer"
 
 func TestIssuedTracker(t *testing.T) {
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	bait := decoyv1.Bait{Name: "argocd-deployer-kubeconfig", Format: decoyv1.BaitFormatToken}
-	pol := &decoyv1.DecoyPolicy{
+	const shared = "argocd-deployer-kubeconfig"
+	pol := &decoyv1.ClusterBait{
 		ObjectMeta: metav1.ObjectMeta{Name: "p", UID: "pol-uid"},
-		Spec: decoyv1.DecoyPolicySpec{
-			ServiceAccount: &decoyv1.ServiceAccountDecoy{Name: "argocd-deployer", Baits: []decoyv1.Bait{bait}},
-			PodInjection:   &decoyv1.PodInjection{Mounts: []decoyv1.DecoyMount{{Name: bait.Name, MountPath: "/etc/x"}}},
+		Spec: decoyv1.ClusterBaitSpec{KubernetesToken: &decoyv1.KubernetesTokenGenerator{
+			ServiceAccount: decoyv1.DecoyServiceAccount{Name: "argocd-deployer"}}},
+		Status: decoyv1.ClusterBaitStatus{Identities: []decoyv1.Identity{{Namespace: "shop", TokenSecret: "t", ServiceAccountUID: "s"}}},
+	}
+	plant := &decoyv1.Plant{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web"},
+		Spec:       decoyv1.PlantSpec{BaitRef: decoyv1.BaitRef{Name: "p"}, Pod: &decoyv1.PodLocation{MountPath: "/etc/x", SecretName: shared}},
+		Status: decoyv1.PlantStatus{
+			Conditions: []metav1.Condition{{Type: catalog.ConditionAccepted, Status: metav1.ConditionTrue}},
+			Objects:    []decoyv1.ObjectRef{{Kind: "Secret", Name: shared, UID: "1"}},
 		},
-		Status: decoyv1.DecoyPolicyStatus{Placements: []decoyv1.Placement{{Namespace: "shop"}}},
 	}
 	secret := func(jti, sub string, exp time.Time) *corev1.Secret {
-		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: decoy.PerPodSecretName(bait.Name, jti)},
-			Data: map[string][]byte{"token": []byte(jwt(jti, sub, exp))}}
+		data, _ := decoy.KubeconfigCopy("https://api", nil, "shop", "argocd-deployer", jwt(jti, sub, exp))
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: decoy.PerPodSecretName(shared, jti)}, Data: data}
 	}
 	fresh := secret("fresh", decoySub, now.Add(80*24*time.Hour))
 	expiring := secret("expiring", decoySub, now.Add(24*time.Hour))
@@ -66,7 +73,7 @@ func TestIssuedTracker(t *testing.T) {
 	_ = decoyv1.AddToScheme(s)
 	minted, secretReads := 0, 0
 	c := fake.NewClientBuilder().WithScheme(s).
-		WithObjects(pol, fresh, expiring, foreign, record,
+		WithObjects(pol, plant, fresh, expiring, foreign, record,
 			podFor("web-1", "1", fresh), podFor("web-2", "2", expiring), podFor("app-3", "3", foreign)).
 		WithInterceptorFuncs(interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 			if _, ok := obj.(*corev1.Secret); ok {
@@ -95,7 +102,7 @@ func TestIssuedTracker(t *testing.T) {
 	if len(get(foreign).OwnerReferences) != 0 {
 		t.Fatal("touched a Secret that doesn't hold a decoy token")
 	}
-	if minted != 1 || !strings.Contains(string(get(expiring).Data["token"]), jwt("renewed", decoySub, now.Add(90*24*time.Hour))) {
+	if minted != 1 || !strings.Contains(string(get(expiring).Data["kubeconfig"]), jwt("renewed", decoySub, now.Add(90*24*time.Hour))) {
 		t.Fatalf("expiring token not renewed in place (minted %d)", minted)
 	}
 
@@ -128,12 +135,12 @@ func TestIssuedTracker(t *testing.T) {
 	// and renewed. web-2's renewed token has 15 days left: left alone.
 	tr.Now = func() time.Time { return now.Add(75 * 24 * time.Hour) }
 	tr.Sweep(context.Background())
-	if minted != 2 || !strings.Contains(string(get(fresh).Data["token"]), jwt("renewed", decoySub, now.Add(90*24*time.Hour))) {
+	if minted != 2 || !strings.Contains(string(get(fresh).Data["kubeconfig"]), jwt("renewed", decoySub, now.Add(90*24*time.Hour))) {
 		t.Fatalf("recorded token due for renewal not renewed (minted %d)", minted)
 	}
 }
 
-// readIssued reads every shard of a policy's record, checking each token
+// readIssued reads every shard of a bait's record, checking each token
 // is in the shard its ID hashes to and each shard is within its limit.
 func readIssued(t *testing.T, c client.Client, policy string) map[string]decoy.Issued {
 	t.Helper()
@@ -174,7 +181,7 @@ func readIssued(t *testing.T, c client.Client, policy string) map[string]decoy.I
 // shards, keeps every one that fits, and drops only the oldest.
 func TestIssuedRecordShards(t *testing.T) {
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	pol := &decoyv1.DecoyPolicy{ObjectMeta: metav1.ObjectMeta{Name: "p", UID: "pol-uid"}}
+	pol := &decoyv1.ClusterBait{ObjectMeta: metav1.ObjectMeta{Name: "p", UID: "pol-uid"}}
 	entry := func(n int) (string, string) {
 		jti := fmt.Sprintf("%08x-1d2c-4b7a-9e31-%012x", n, n)
 		b, _ := json.Marshal(decoy.Issued{Namespace: "shop-frontend", Pod: fmt.Sprintf("web-7d9f8c6b5-%05d", n),

@@ -43,9 +43,11 @@ func init() { metrics.Registry.MustRegister(sent) }
 // Message is the generic JSON payload: an incident ("decoy.incident") or
 // the result of an evidence capture ("decoy.evidence").
 type Message struct {
-	Type     string           `json:"type"`
-	Cluster  string           `json:"cluster,omitempty"`
-	Policies []string         `json:"policies,omitempty"`
+	Type    string `json:"type"`
+	Cluster string `json:"cluster,omitempty"`
+	// Targets are where the incident is recorded: "ClusterBait/<name>" or
+	// "HoneyEndpoint/<name>".
+	Targets  []string         `json:"targets,omitempty"`
 	Incident decoyv1.Incident `json:"incident,omitzero"`
 	Evidence *Evidence        `json:"evidence,omitempty"`
 }
@@ -118,8 +120,8 @@ func (n *Notifier) init() {
 }
 
 // Notify queues an incident. It never blocks.
-func (n *Notifier) Notify(inc decoyv1.Incident, policies []string) {
-	n.enqueue(Message{Type: "decoy.incident", Cluster: n.Cluster, Policies: policies, Incident: inc})
+func (n *Notifier) Notify(inc decoyv1.Incident, targets []string) {
+	n.enqueue(Message{Type: "decoy.incident", Cluster: n.Cluster, Targets: targets, Incident: inc})
 }
 
 // NotifyEvidence queues the result of an evidence capture. It never blocks.
@@ -190,7 +192,7 @@ func Text(m Message) string {
 	if inc.Response != "" {
 		fmt.Fprintf(&b, "\nResponse: %s", inc.Response)
 	}
-	fmt.Fprintf(&b, "\nDecoy namespace %s, policy %s. Repeats in the next minute are merged into this incident.", inc.Namespace, strings.Join(m.Policies, ", "))
+	fmt.Fprintf(&b, "\nDecoy namespace %s, recorded on %s. Repeats in the next minute are merged into this incident.", inc.Namespace, strings.Join(m.Targets, ", "))
 	return b.String()
 }
 

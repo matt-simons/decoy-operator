@@ -11,28 +11,19 @@ import (
 	"time"
 
 	"k8s.io/client-go/tools/clientcmd"
-
-	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
 )
 
-// BaitContent is the key and value a bait holds for a token.
-func BaitContent(b decoyv1.Bait, server string, caData []byte, namespace, saName, token string) (string, string, error) {
-	if b.Format == decoyv1.BaitFormatToken {
-		key := b.Key
-		if key == "" {
-			key = "token"
-		}
-		return key, token, nil
-	}
-	key := b.Key
-	if key == "" {
-		key = "kubeconfig"
-	}
-	if b.Server != "" {
-		server = b.Server
-	}
+// KubeconfigKey is the key a kubernetesToken bait's copies hold their
+// kubeconfig under.
+const KubeconfigKey = "kubeconfig"
+
+// KubeconfigCopy is the data of a kubernetesToken bait's copy.
+func KubeconfigCopy(server string, caData []byte, namespace, saName, token string) (map[string][]byte, error) {
 	kc, err := Kubeconfig(server, caData, namespace, saName, token)
-	return key, string(kc), err
+	if err != nil {
+		return nil, err
+	}
+	return map[string][]byte{KubeconfigKey: kc}, nil
 }
 
 // Claims are the parts of a service-account token the operator reads. The
@@ -95,7 +86,7 @@ func PerPodSecretName(baitName, jti string) string {
 }
 
 // Issued records which pod a per-pod token was issued to. The operator
-// keeps these in a ConfigMap per policy (IssuedConfigMapName), keyed by
+// keeps these in ConfigMaps per bait (IssuedShardName), keyed by
 // token ID, so a token still names its pod after the pod is gone.
 type Issued struct {
 	Namespace string    `json:"namespace"`
@@ -107,13 +98,13 @@ type Issued struct {
 	LastSeen  time.Time `json:"lastSeen"`
 }
 
-// IssuedConfigMapName is the first shard of the per-policy record of
+// IssuedConfigMapName is the first shard of the per-bait record of
 // issued tokens, in the operator's namespace. Before v0.1.1 it was the
 // whole record.
-func IssuedConfigMapName(policy string) string {
-	name := "decoy-issued-" + policy
+func IssuedConfigMapName(bait string) string {
+	name := "decoy-issued-" + bait
 	if len(name) > 253 {
-		sum := sha256.Sum256([]byte(policy))
+		sum := sha256.Sum256([]byte(bait))
 		name = "decoy-issued-" + hex.EncodeToString(sum[:])[:32]
 	}
 	return name
@@ -127,7 +118,7 @@ const IssuedShards = 16
 
 // IssuedShardBytes bounds one shard's data, safely under the 1 MiB a
 // ConfigMap can hold. At about 340 bytes a record, the 16 shards hold
-// about 40,000 tokens per policy.
+// about 40,000 tokens per bait.
 const IssuedShardBytes = 900 << 10
 
 // IssuedShard is the shard a token ID is recorded in.
@@ -136,35 +127,24 @@ func IssuedShard(jti string) int {
 	return int(sum[0]) % IssuedShards
 }
 
-// IssuedShardName is the name of a shard of a policy's record. Shard 0
+// IssuedShardName is the name of a shard of a bait's record. Shard 0
 // keeps the name the whole record had before it was split.
-func IssuedShardName(policy string, shard int) string {
-	name := IssuedConfigMapName(policy)
+func IssuedShardName(bait string, shard int) string {
+	name := IssuedConfigMapName(bait)
 	if shard == 0 {
 		return name
 	}
 	suffix := "-" + strconv.Itoa(shard)
 	if len(name)+len(suffix) > 253 {
-		sum := sha256.Sum256([]byte(policy))
+		sum := sha256.Sum256([]byte(bait))
 		name = "decoy-issued-" + hex.EncodeToString(sum[:])[:32]
 	}
 	return name + suffix
 }
 
-// TokenFromBait extracts the token from a bait's content.
-func TokenFromBait(b decoyv1.Bait, data map[string][]byte) (string, bool) {
-	key := b.Key
-	if b.Format == decoyv1.BaitFormatToken {
-		if key == "" {
-			key = "token"
-		}
-		t := strings.TrimSpace(string(data[key]))
-		return t, t != ""
-	}
-	if key == "" {
-		key = "kubeconfig"
-	}
-	cfg, err := clientcmd.Load(data[key])
+// TokenFromCopy extracts the token from a kubernetesToken bait's copy.
+func TokenFromCopy(data map[string][]byte) (string, bool) {
+	cfg, err := clientcmd.Load(data[KubeconfigKey])
 	if err != nil {
 		return "", false
 	}

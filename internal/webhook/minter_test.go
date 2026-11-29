@@ -55,19 +55,19 @@ func TestPerPodTokens(t *testing.T) {
 	p := pod()
 	ctrl := true
 	p.OwnerReferences = []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "web-7d9", UID: "rs", Controller: &ctrl}}
-	pol := policy()
-	issue := func(pol *decoyv1.DecoyPolicy, b decoyv1.Bait) string {
-		name, err := m.Issue(ctx, p, "team-a", pol, b)
+	f := newFixture()
+	issue := func(bait *decoyv1.ClusterBait, plant *decoyv1.Plant) string {
+		name, err := m.Issue(ctx, p, "team-a", bait, plant)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return name
 	}
-	if !Inject(p, "team-a", []decoyv1.DecoyPolicy{pol}, issue) {
+	if !Inject(p, "team-a", f.catalog(), issue) {
 		t.Fatal("not injected")
 	}
 	if *issued != 1 {
-		t.Fatalf("%d tokens issued, want 1 (the ConfigMap bait stays shared)", *issued)
+		t.Fatalf("%d tokens issued, want 1 (the supplied bait stays shared)", *issued)
 	}
 	want := decoy.PerPodSecretName("argocd-deployer-kubeconfig", "jti-b")
 	var vol corev1.Volume
@@ -92,31 +92,25 @@ func TestPerPodTokens(t *testing.T) {
 
 	// A second pod gets a different token and Secret.
 	p2 := pod()
-	Inject(p2, "team-a", []decoyv1.DecoyPolicy{pol}, issue)
+	Inject(p2, "team-a", f.catalog(), issue)
 	for _, v := range p2.Spec.Volumes {
 		if v.Name == "argocd-config" && v.Secret.SecretName == want {
 			t.Fatal("two pods share a token")
 		}
 	}
-
-	// perPodTokens: false keeps the shared bait.
-	f := false
-	pol.Spec.PodInjection.PerPodTokens = &f
-	p3 := pod()
-	Inject(p3, "team-a", []decoyv1.DecoyPolicy{pol}, issue)
 	if *issued != 2 {
-		t.Fatalf("issued a token with perPodTokens: false")
+		t.Fatalf("%d tokens issued, want 2", *issued)
 	}
 }
 
 func TestPerPodFallsBackToSharedBait(t *testing.T) {
 	m, _, _ := minterFixture(t, true)
 	p := pod()
-	issue := func(pol *decoyv1.DecoyPolicy, b decoyv1.Bait) string {
-		name, _ := m.Issue(context.Background(), p, "team-a", pol, b)
+	issue := func(bait *decoyv1.ClusterBait, plant *decoyv1.Plant) string {
+		name, _ := m.Issue(context.Background(), p, "team-a", bait, plant)
 		return name
 	}
-	if !Inject(p, "team-a", []decoyv1.DecoyPolicy{policy()}, issue) {
+	if !Inject(p, "team-a", newFixture().catalog(), issue) {
 		t.Fatal("not injected")
 	}
 	for _, v := range p.Spec.Volumes {
@@ -134,7 +128,9 @@ func TestNoTokenIssuedWhenMountClashes(t *testing.T) {
 		p.Spec.Containers[i].VolumeMounts = []corev1.VolumeMount{{Name: "own", MountPath: "/etc/argocd"}}
 	}
 	called := 0
-	Inject(p, "team-a", []decoyv1.DecoyPolicy{policy()}, func(*decoyv1.DecoyPolicy, decoyv1.Bait) string { called++; return "x" })
+	f := newFixture()
+	f.plants = f.plants[:1]
+	Inject(p, "team-a", f.catalog(), func(*decoyv1.ClusterBait, *decoyv1.Plant) string { called++; return "x" })
 	if called != 0 {
 		t.Fatalf("issued %d tokens for a pod that gets no mount", called)
 	}

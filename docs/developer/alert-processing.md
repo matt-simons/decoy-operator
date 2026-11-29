@@ -24,7 +24,7 @@ flowchart LR
   Q --> W[Workers: trace,<br/>quarantine, notify]
   W --> P[Pending incidents]
   M --> P
-  P -->|every 2s, one write per policy| S[(status.incidents)]
+  P -->|every 2s, one write per bait| S[(status.incidents)]
 ```
 
 - **Answer at once.** The handler checks the token, queues and returns 202
@@ -36,11 +36,11 @@ flowchart LR
   `--alert-workers` (4). When it's full, the alert gets 503 and is counted
   (`decoy_alerts_dropped_total`, alert `DecoyAlertsDropped`). Nothing ever
   blocks.
-- **Batched status writes.** Every 2s, each policy's new and updated
+- **Batched status writes.** Every 2s, each bait's new and updated
   incidents go out in one status update. The first version wrote per alert,
   and concurrent writes collided; that caused every one of its failures.
 - **No reconcile storms.** Status-only changes don't trigger reconciles.
-- **Cheap lookups.** Policies come from the informer cache; IP and node
+- **Cheap lookups.** Baits and Plants come from the informer cache; IP and node
   lookups are cached; the receiver has its own API rate limit
   (`--alert-api-qps`).
 

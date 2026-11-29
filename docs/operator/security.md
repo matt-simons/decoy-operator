@@ -61,12 +61,19 @@ privilege.
 
 ## Keeping decoys secret
 
-The DecoyPolicy and HoneyEndpoint objects, their inventories, the rules
-ConfigMap, the Falco Rulesfiles and the Sysdig rules all list where every
-decoy is.
+The ClusterBait, Plant, ClusterPlant and HoneyEndpoint objects, their
+inventories, the rules ConfigMap, the Falco Rulesfiles and the Sysdig rules
+all show where decoys are.
 
 - The CRDs are **not aggregated** into the `view`, `edit` or `admin`
-  roles, so only cluster administrators can read them.
+  roles. Only cluster administrators, and those you give
+  `decoy-bait-editor` or (in their namespace) `decoy-plant-editor`, can
+  read them.
+- An application team that plants a bait knows where it is in their
+  namespace. That's the trade for letting them choose safe places in
+  their own pods; security can plant without telling anyone with a
+  ClusterPlant, though the Plants it creates are visible to whoever can
+  read Plants in that namespace.
 - Keep `decoy-system`, `decoy-honey` and the Falco namespaces restricted.
 - Metrics require the `decoy-operator-metrics-reader` role.
 

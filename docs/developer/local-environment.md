@@ -32,7 +32,7 @@ It plays an intruder in a compromised pod and checks every step:
 
 ```text
 decoys
-  PASS policy Ready
+  PASS bait Ready
   PASS Falco loaded the rules (AlertsProgrammed)
   PASS bait planted in selected namespace
 pod injection

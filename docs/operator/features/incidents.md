@@ -6,8 +6,8 @@ log, and in your notification channels.
 
 ## Incidents
 
-Incidents are recorded in `status.incidents` of the `DecoyPolicy` (credential
-and file alerts) or the `HoneyEndpoint` (honey hits), newest first. The
+Incidents are recorded in `status.incidents` of the `ClusterBait` whose copy
+was touched (credential, Secret and file alerts) or the `HoneyEndpoint` (honey hits), newest first. The
 latest 20 are kept.
 
 ```yaml
@@ -31,7 +31,7 @@ status:
     response: 'quarantined: AdminNetworkPolicy, detached from ReplicaSet web-789647dc9b'
 ```
 
-See the [field reference](../reference/api.md#decoypolicy-status).
+See the [field reference](../reference/api.md#clusterbait-status).
 
 ### Merging
 
@@ -64,7 +64,7 @@ event-based alerting:
 | `DecoyCredentialLeaked` | the pod a per-pod token was taken from | Its token was used somewhere else |
 | `DecoyQuarantined` | the pod | The pod was [quarantined](quarantine.md) |
 | `DecoyHoneyPathHit` | the Ingress | A decoy path was requested |
-| the same reasons | the DecoyPolicy | The policy's own summary |
+| the same reasons | the ClusterBait | The bait's own summary |
 
 ```text
 Warning  DecoyCredentialUsed  pod/web-789647dc9b-mjfp6  Decoy Kubernetes Credential Used: list /api/v1/namespaces/shop/secrets from 10.128.2.41. This pod is likely compromised.
@@ -101,7 +101,7 @@ minute.
     {
       "type": "decoy.incident",
       "cluster": "prod-1",
-      "policies": ["DecoyPolicy/argocd-deployer"],
+      "targets": ["ClusterBait/argocd-deployer"],
       "incident": { "rule": "Decoy Kubernetes Credential Used", "pod": "shop/web-7d9", "...": "..." }
     }
     ```

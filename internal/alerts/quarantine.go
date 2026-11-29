@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
+	"github.com/matt-simons/decoy-operator/internal/catalog"
 	"github.com/matt-simons/decoy-operator/internal/platform"
 )
 
@@ -64,7 +65,7 @@ func protectedNamespace(operatorNS, ns string) bool {
 // automatic response (quarantine, evidence capture) may act on it.
 // Otherwise it returns nil and why not, prefixed with refusal; or "" when
 // the incident names no pod at all.
-func eligiblePod(ctx context.Context, reader client.Reader, operatorNS string, policies []decoyv1.DecoyPolicy,
+func eligiblePod(ctx context.Context, reader client.Reader, operatorNS string, baits []*catalog.Bait,
 	inc decoyv1.Incident, includeInferred bool, refusal string) (*corev1.Pod, string, error) {
 	switch inc.Attribution {
 	case "falco", "pod-ip", "credential":
@@ -103,37 +104,41 @@ func eligiblePod(ctx context.Context, reader client.Reader, operatorNS string, p
 	}
 	// Check for ourselves rather than trusting the alert: a forged alert
 	// must not be able to make us act on an arbitrary workload.
-	if !mountsDecoy(&pod, inc.Namespace, policies) {
+	if !mountsDecoy(&pod, inc.Namespace, baits) {
 		return nil, refusal + ": pod has no decoy mounted", nil
 	}
 	return &pod, "", nil
 }
 
-// quarantineFor returns the quarantine settings that apply to an incident:
-// the first enabled one among policies with decoys in the incident's
-// namespace.
-func quarantineFor(policies []decoyv1.DecoyPolicy, inc decoyv1.Incident) *decoyv1.QuarantineSpec {
-	for _, p := range policies {
-		if p.Spec.Response == nil || p.Spec.Response.Quarantine == nil || !p.Spec.Response.Quarantine.Enabled {
-			continue
-		}
-		for _, pl := range p.Status.Placements {
-			if pl.Namespace == inc.Namespace {
-				return p.Spec.Response.Quarantine
-			}
+// quarantineFor returns the quarantine settings that apply to an incident,
+// and the bait they come from: the first of the incident's baits with
+// quarantine on.
+func quarantineFor(baits []*catalog.Bait) (*decoyv1.QuarantineSpec, string) {
+	for _, b := range baits {
+		if r := b.Spec.Response; r != nil && r.Quarantine != nil && r.Quarantine.Enabled {
+			return r.Quarantine, b.Name
 		}
 	}
-	return nil
+	return nil, ""
+}
+
+// QuarantineReason is the QuarantineReasonAnnotation on a quarantined pod.
+type QuarantineReason struct {
+	Time           time.Time         `json:"time"`
+	Rule           string            `json:"rule"`
+	Bait           string            `json:"bait,omitempty"`
+	Attribution    string            `json:"attribution,omitempty"`
+	OriginalLabels map[string]string `json:"originalLabels,omitempty"`
 }
 
 // MaybeQuarantine applies the configured response to the incident's pod.
 // It returns a description of what was done, or "" if nothing applied.
-func (q *Quarantiner) MaybeQuarantine(ctx context.Context, policies []decoyv1.DecoyPolicy, inc decoyv1.Incident) (string, error) {
-	spec := quarantineFor(policies, inc)
+func (q *Quarantiner) MaybeQuarantine(ctx context.Context, baits []*catalog.Bait, inc decoyv1.Incident) (string, error) {
+	spec, bait := quarantineFor(baits)
 	if spec == nil {
 		return "", nil
 	}
-	pod, refused, err := eligiblePod(ctx, q.Reader, q.OperatorNamespace, policies, inc, spec.IncludeInferred, "not quarantined")
+	pod, refused, err := eligiblePod(ctx, q.Reader, q.OperatorNamespace, baits, inc, spec.IncludeInferred, "not quarantined")
 	if pod == nil || err != nil {
 		return refused, err
 	}
@@ -169,9 +174,9 @@ func (q *Quarantiner) MaybeQuarantine(ctx context.Context, policies []decoyv1.De
 			detached = ", detached from ReplicaSet " + rs
 		}
 	}
-	reason, _ := json.Marshal(map[string]any{
-		"time": time.Now().UTC().Format(time.RFC3339), "rule": inc.Rule,
-		"attribution": inc.Attribution, "originalLabels": pod.Labels,
+	reason, _ := json.Marshal(QuarantineReason{
+		Time: time.Now().UTC().Truncate(time.Second), Rule: inc.Rule, Bait: bait,
+		Attribution: inc.Attribution, OriginalLabels: pod.Labels,
 	})
 	patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{
 		"labels":      labels,

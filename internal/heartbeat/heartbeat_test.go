@@ -30,14 +30,14 @@ func setup(t *testing.T, extra ...client.Object) (client.Client, *Runner) {
 		Type: corev1.SecretTypeServiceAccountToken,
 		Data: map[string][]byte{"token": []byte("hb-token")},
 	}
-	pol := &decoyv1.DecoyPolicy{ObjectMeta: metav1.ObjectMeta{Name: "p"}}
+	pol := &decoyv1.ClusterBait{ObjectMeta: metav1.ObjectMeta{Name: "p"}}
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(append([]client.Object{tok, pol}, extra...)...).WithStatusSubresource(pol).Build()
 	return c, &Runner{Client: c, Reader: c, Namespace: "decoy-system", Timeout: 2 * time.Second, Log: logr.Discard()}
 }
 
 func condition(t *testing.T, c client.Client) *metav1.Condition {
 	t.Helper()
-	var p decoyv1.DecoyPolicy
+	var p decoyv1.ClusterBait
 	if err := c.Get(context.Background(), client.ObjectKey{Name: "p"}, &p); err != nil {
 		t.Fatal(err)
 	}

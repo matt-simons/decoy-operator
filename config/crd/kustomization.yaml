@@ -1,4 +1,6 @@
 resources:
-- decoy.mattsimons.dev_decoypolicies.yaml
+- decoy.mattsimons.dev_clusterbaits.yaml
+- decoy.mattsimons.dev_plants.yaml
+- decoy.mattsimons.dev_clusterplants.yaml
 - decoy.mattsimons.dev_honeyendpoints.yaml
 - decoy.mattsimons.dev_evidencecaptures.yaml
