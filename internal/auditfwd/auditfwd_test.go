@@ -216,7 +216,7 @@ func TestForwarderLargeEventsStayWithinTheRequestLimit(t *testing.T) {
 	srv := httptest.NewServer(fc)
 	defer srv.Close()
 	f := &Forwarder{Files: []string{log}, URL: srv.URL, StateFile: filepath.Join(dir, "state.json"),
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		MaxEvent: 4 << 20, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	if err := f.Start(); err != nil {
 		t.Fatal(err)
 	}

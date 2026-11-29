@@ -101,8 +101,6 @@ spec:
   config:
     name: k8saudit
     openParams: "http://127.0.0.1:9765/k8s-audit"   # localhost only
-    initConfig:
-      maxEventSize: 4194304   # 4 MiB; the default, 256 KiB, drops larger events
 ---
 apiVersion: artifact.falcosecurity.dev/v1alpha1
 kind: Plugin
@@ -134,8 +132,24 @@ The Falco pods need an SCC that allows host paths and `spc_t`, such as
 - **Forwarder logs.** Once a minute the forwarder logs how many events it
   forwarded from each file. *"k8saudit endpoint unreachable; holding
   position"* means Falco isn't accepting events. *"skipped audit events
-  over the size limit"* means events over 4 MiB were dropped: only
-  request bodies make events that large.
+  over the size limit"* means events over 256 KiB were dropped: only
+  logged request bodies make events that large.
+
+!!! note "Events over 256 KiB"
+    The k8saudit plugin drops events larger than its `maxEventSize`
+    (256 KiB by default) without a word, so the forwarder skips them
+    itself and logs how many. Audit policies that log request bodies
+    (OpenShift's `WriteRequestBodies` and `AllRequestBodies` profiles) can
+    produce such events. To accept them, raise the plugin's
+    `maxEventSize` and the forwarder's `--max-event-size` together, up to
+    4 MiB. Falco then needs about 128 times `maxEventSize` more memory:
+    the plugin keeps a buffer of 128 events of that size.
+
+    With falco-operator 0.5.0 this isn't possible yet: it writes the
+    number in the Plugin's `initConfig` as `4194304.0`, which the plugin
+    refuses, and Falco doesn't start. Set it in Falco's own
+    configuration (`init_config` in `falco.yaml`) instead, if you manage
+    Falco another way.
 
 ## Flags
 

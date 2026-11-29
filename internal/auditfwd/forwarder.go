@@ -26,7 +26,11 @@ type Forwarder struct {
 	// StateFile keeps the read positions across restarts.
 	StateFile string
 	// Batch is the most events per request.
-	Batch    int
+	Batch int
+	// MaxEvent is the largest event forwarded; larger ones are skipped and
+	// logged. It should match the plugin's maxEventSize, which drops
+	// larger events without a word.
+	MaxEvent int
 	Interval time.Duration
 	HTTP     *http.Client
 	Log      *slog.Logger
@@ -61,7 +65,7 @@ func (f *Forwarder) Start() error {
 		_ = json.Unmarshal(b, &f.state)
 	}
 	for _, p := range f.Files {
-		t := &Tail{Path: p}
+		t := &Tail{Path: p, MaxLine: f.MaxEvent}
 		var pos *Position
 		if s, ok := f.state[p]; ok {
 			pos = &s
@@ -220,6 +224,8 @@ func Main(args []string) error {
 	url := fs.String("url", "http://127.0.0.1:9765/k8s-audit", "Falco's k8saudit webhook endpoint.")
 	state := fs.String("state", "/var/lib/decoy-audit-forwarder/positions.json", "Where read positions are kept across restarts.")
 	batch := fs.Int("batch", 500, "Most events per request.")
+	maxEvent := fs.Int("max-event-size", 256<<10, "Largest event forwarded, in bytes; larger ones are skipped and logged. "+
+		"Keep it equal to the k8saudit plugin's maxEventSize.")
 	_ = fs.Parse(args)
 	if len(fl) == 0 {
 		return errors.New("no --file given")
@@ -231,5 +237,5 @@ func Main(args []string) error {
 	defer stop()
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	log.Info("forwarding audit logs", "files", []string(fl), "url", *url)
-	return (&Forwarder{Files: fl, URL: *url, StateFile: *state, Batch: *batch, Log: log}).Run(ctx)
+	return (&Forwarder{Files: fl, URL: *url, StateFile: *state, Batch: *batch, MaxEvent: *maxEvent, Log: log}).Run(ctx)
 }

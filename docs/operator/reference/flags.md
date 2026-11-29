@@ -63,6 +63,7 @@
 |---|---|---|---|
 | `--batch` | int | `500` | Most events per request. |
 | `--file` | value |  | An audit log to follow; repeat for each. Missing files are followed once they appear. |
+| `--max-event-size` | int | `262144` | Largest event forwarded, in bytes; larger ones are skipped and logged. Keep it equal to the k8saudit plugin's maxEventSize. |
 | `--state` | string | `"/var/lib/decoy-audit-forwarder/positions.json"` | Where read positions are kept across restarts. |
 | `--url` | string | `"http://127.0.0.1:9765/k8s-audit"` | Falco's k8saudit webhook endpoint. |
 

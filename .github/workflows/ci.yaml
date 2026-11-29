@@ -80,7 +80,11 @@ jobs:
         kubectl get pods -A
         kubectl get decoypolicies,honeyendpoints -o yaml
         kubectl -n decoy-system logs -l app.kubernetes.io/name=decoy-operator --tail=300
-        kubectl -n falco-audit logs deploy/falco -c falco --tail=100
+        kubectl -n falco-audit describe pods -l app.kubernetes.io/instance=falco | grep -A8 -E "^  [a-z-]+:$|Last State" || true
+        for p in $(kubectl -n falco-audit get pods -l app.kubernetes.io/instance=falco -o name); do
+          echo "== $p"; kubectl -n falco-audit logs "$p" --all-containers --tail=60 || true
+          kubectl -n falco-audit logs "$p" --all-containers --previous --tail=60 2>/dev/null || true
+        done
 
   image:
     runs-on: ubuntu-24.04

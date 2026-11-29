@@ -28,12 +28,12 @@ type Position struct {
 // renamed and a new one created) and truncation (copytruncate).
 type Tail struct {
 	Path string
-	// MaxLine is the longest line kept; longer lines are skipped (an audit
-	// event that large is a request body, never a decoy event).
+	// MaxLine is the longest line kept; longer lines are skipped. Only
+	// logged request bodies make audit events that large.
 	MaxLine int
 	// MaxBatch bounds the bytes Poll returns at once, so a request stays
 	// within the plugin's limit (webhookMaxBatchSize, 12 MiB): at most
-	// MaxBatch plus one line.
+	// MaxBatch plus one line, so MaxLine must stay under 5 MiB.
 	MaxBatch int
 	// Skipped counts lines over MaxLine.
 	Skipped int
@@ -92,7 +92,7 @@ func (t *Tail) use(f *os.File, inode uint64, offset int64) {
 		t.MaxBatch = 7 << 20
 	}
 	if t.MaxLine <= 0 {
-		t.MaxLine = 4 << 20
+		t.MaxLine = 256 << 10
 	}
 	t.f, t.inode, t.offset = f, inode, offset
 	t.r = bufio.NewReaderSize(f, 64<<10)
