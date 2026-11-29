@@ -75,23 +75,29 @@ func TestStolenPerPodTokenNamesItsPod(t *testing.T) {
 	}
 }
 
+// The record of issued tokens survives the pod: in the token's own
+// shard, or in shard 0, where v0.1.0 kept every token.
 func TestStolenTokenFromDeletedPod(t *testing.T) {
-	f, p := perPodFixture(t)
-	ctx := context.Background()
-	if err := f.c.Delete(ctx, p); err != nil {
-		t.Fatal(err)
-	}
-	e, _ := json.Marshal(decoy.Issued{Namespace: "shop", Pod: "api-5f6", PodUID: "api-uid", Expires: time.Now().Add(time.Hour)})
-	if err := f.c.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "decoy-system",
-		Name: decoy.IssuedConfigMapName("argocd-deployer")}, Data: map[string]string{jti: string(e)}}); err != nil {
-		t.Fatal(err)
-	}
-	a := credentialUsed("203.0.113.9")
-	a.OutputFields[falco.CredentialIDJSONField] = "JTI=" + jti
-	f.post(t, PathPrefix+token, a)
-	inc := f.incidents(t)[0]
-	if inc.LeakedFrom != "shop/api-5f6 (deleted)" || strings.HasPrefix(inc.Response, "quarantined") {
-		t.Fatalf("incident %+v", inc)
+	for name, shard := range map[string]int{"own shard": decoy.IssuedShard(jti), "v0.1.0 record": 0} {
+		t.Run(name, func(t *testing.T) {
+			f, p := perPodFixture(t)
+			ctx := context.Background()
+			if err := f.c.Delete(ctx, p); err != nil {
+				t.Fatal(err)
+			}
+			e, _ := json.Marshal(decoy.Issued{Namespace: "shop", Pod: "api-5f6", PodUID: "api-uid", Expires: time.Now().Add(time.Hour)})
+			if err := f.c.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "decoy-system",
+				Name: decoy.IssuedShardName("argocd-deployer", shard)}, Data: map[string]string{jti: string(e)}}); err != nil {
+				t.Fatal(err)
+			}
+			a := credentialUsed("203.0.113.9")
+			a.OutputFields[falco.CredentialIDJSONField] = "JTI=" + jti
+			f.post(t, PathPrefix+token, a)
+			inc := f.incidents(t)[0]
+			if inc.LeakedFrom != "shop/api-5f6 (deleted)" || strings.HasPrefix(inc.Response, "quarantined") {
+				t.Fatalf("incident %+v", inc)
+			}
+		})
 	}
 }
 

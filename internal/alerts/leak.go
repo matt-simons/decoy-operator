@@ -35,17 +35,13 @@ func (r *Receiver) leakedFrom(ctx context.Context, policies []decoyv1.DecoyPolic
 		}
 		// Recorded by the issued-token sweep: survives the pod.
 		if r.OperatorNamespace != "" {
-			var cm corev1.ConfigMap
-			if err := r.Reader.Get(ctx, client.ObjectKey{Namespace: r.OperatorNamespace, Name: decoy.IssuedConfigMapName(p.Name)}, &cm); err == nil {
-				var e decoy.Issued
-				if v, ok := cm.Data[jti]; ok && json.Unmarshal([]byte(v), &e) == nil {
-					var pod corev1.Pod
-					err := r.Reader.Get(ctx, client.ObjectKey{Namespace: e.Namespace, Name: e.Pod}, &pod)
-					if err == nil && string(pod.UID) == e.PodUID {
-						return e.Namespace + "/" + e.Pod
-					}
-					return e.Namespace + "/" + e.Pod + " (deleted)"
+			if e, ok := r.issued(ctx, p.Name, jti); ok {
+				var pod corev1.Pod
+				err := r.Reader.Get(ctx, client.ObjectKey{Namespace: e.Namespace, Name: e.Pod}, &pod)
+				if err == nil && string(pod.UID) == e.PodUID {
+					return e.Namespace + "/" + e.Pod
 				}
+				return e.Namespace + "/" + e.Pod + " (deleted)"
 			}
 		}
 		for _, b := range p.Spec.ServiceAccount.Baits {
@@ -84,4 +80,21 @@ func responseTarget(inc decoyv1.Incident) decoyv1.Incident {
 	t := inc
 	t.Pod, t.Attribution, t.SourceIP = inc.LeakedFrom, "credential", ""
 	return t
+}
+
+// issued looks a token up in its policy's record: in the shard its ID
+// hashes to, then in shard 0, which held every token before the record
+// was split (until the next sweep moves them).
+func (r *Receiver) issued(ctx context.Context, policy, jti string) (decoy.Issued, bool) {
+	for _, n := range []int{decoy.IssuedShard(jti), 0} {
+		var cm corev1.ConfigMap
+		if err := r.Reader.Get(ctx, client.ObjectKey{Namespace: r.OperatorNamespace, Name: decoy.IssuedShardName(policy, n)}, &cm); err != nil {
+			continue
+		}
+		var e decoy.Issued
+		if v, ok := cm.Data[jti]; ok && json.Unmarshal([]byte(v), &e) == nil {
+			return e, true
+		}
+	}
+	return decoy.Issued{}, false
 }

@@ -119,6 +119,8 @@ sequenceDiagram
 | Heartbeat each API server instance directly | Each writes its own log; through the load balancer a gap would go unseen | `heartbeat.Targets` |
 | Per-pod tokens via TokenRequest, named after their ID | The audit log carries the token ID; the ID leads to the Secret, the Secret to the pod; no lookup table needed for live pods | `webhook.Minter`, `alerts.leakedFrom` |
 | Per-pod tokens outlive their Secrets | A token stolen before the pod died must still alert | `IssuedTracker` |
+| Issued-token record split across 16 ConfigMaps by a hash of the token ID, each capped at 900 KiB | One ConfigMap holds 1 MiB, about 3,000 records: ordinary rollout churn fills that within a token's 90-day lifetime. A lookup still reads one ConfigMap | `decoy.IssuedShard`, `IssuedTracker.record` |
+| Refuse new namespaces past a size budget, keep existing ones | A placement record that can't be written leaves decoys the operator can't track or remove | `withinPlacementBudget` |
 | No decoy-mount inference for Secret reads and lists | The caller used its own identity, not the decoy | `traceAlert` |
 | Capture from the node, never `exec` | The container's binaries are the attacker's; `exec` would mean `pods/exec` on every workload | `internal/evidence` |
 | Capture the overlay upper layer, not the whole root | Exactly what changed since the image, and small | `Host.UpperDir` |

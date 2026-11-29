@@ -181,6 +181,10 @@ func (r *DecoyPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		problems   []string
 		waiting    bool
 	)
+	targets, tooMany := withinPlacementBudget(&policy, targets, old)
+	if tooMany != "" {
+		problems = append(problems, tooMany)
+	}
 	if inj := policy.Spec.PodInjection; inj != nil {
 		for _, m := range inj.Mounts {
 			if _, ok := webhook.ResolveMount(&policy, m.Name); !ok {
@@ -227,6 +231,9 @@ func (r *DecoyPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		ObservedGeneration: policy.Generation,
 	}
 	switch {
+	case tooMany != "":
+		cond.Status, cond.Reason = metav1.ConditionFalse, "TooManyNamespaces"
+		cond.Message = truncate(strings.Join(problems, "; "), 1024)
 	case len(problems) > 0:
 		cond.Status, cond.Reason = metav1.ConditionFalse, "PlacementFailed"
 		cond.Message = truncate(strings.Join(problems, "; "), 1024)
@@ -295,6 +302,72 @@ func (r *DecoyPolicyReconciler) finalize(ctx context.Context, policy *decoyv1.De
 	gone.Status.Placements = nil
 	_, err := r.syncRules(ctx, gone)
 	return err
+}
+
+// placementBudget bounds a policy's record of what it placed. The record
+// is kept in the policy's status, which also holds incidents and
+// quarantined pods within the 1.5 MB an object can be, and in its
+// inventory ConfigMap, which can hold 1 MiB. At 500 to 600 bytes a
+// namespace, that is about 1,500 namespaces per policy.
+const placementBudget = 896 << 10
+
+// withinPlacementBudget returns the namespaces to place decoys in. If
+// the record of them all would be over placementBudget, decoys stay in
+// the namespaces that already have them, no new namespace gets any, and
+// the message says so: a record that can't be written would leave
+// decoys the operator can't track or clean up.
+func withinPlacementBudget(policy *decoyv1.DecoyPolicy, targets []string, old map[string]decoyv1.Placement) ([]string, string) {
+	perNamespace := estimatePlacementBytes(policy, old)
+	total := 0
+	for _, ns := range targets {
+		if p, ok := old[ns]; ok {
+			b, _ := json.Marshal(p)
+			total += len(b) + 1
+		} else {
+			total += perNamespace + 2*len(ns)
+		}
+	}
+	if total <= placementBudget {
+		return targets, ""
+	}
+	var keep []string
+	for _, ns := range targets {
+		if _, ok := old[ns]; ok {
+			keep = append(keep, ns)
+		}
+	}
+	fit := placementBudget / max(perNamespace+2*32, 1)
+	return keep, fmt.Sprintf("this policy selects %d namespaces, more than one policy can track (about %d): "+
+		"new namespaces get no decoys; split the namespaces across several policies", len(targets), fit)
+}
+
+// estimatePlacementBytes is the size of one namespace's placement,
+// without its name: the largest so far, or an estimate from the spec.
+func estimatePlacementBytes(policy *decoyv1.DecoyPolicy, old map[string]decoyv1.Placement) int {
+	largest := 0
+	for ns, p := range old {
+		b, _ := json.Marshal(p)
+		largest = max(largest, len(b)-2*len(ns))
+	}
+	if largest > 0 {
+		return largest
+	}
+	uid := strings.Repeat("0", 36)
+	p := decoyv1.Placement{}
+	for _, d := range policy.Spec.Secrets {
+		p.Objects = append(p.Objects, decoyv1.ObjectRef{Kind: kindSecret, Name: d.Name, UID: uid})
+	}
+	if sa := policy.Spec.ServiceAccount; sa != nil {
+		p.Username = decoy.Username("", sa.Name)
+		p.Objects = append(p.Objects,
+			decoyv1.ObjectRef{Kind: kindServiceAccount, Name: sa.Name, UID: uid},
+			decoyv1.ObjectRef{Kind: kindSecret, Name: decoy.TokenSecretName(sa.Name, string(policy.UID), ""), UID: uid})
+		for _, b := range sa.Baits {
+			p.Objects = append(p.Objects, decoyv1.ObjectRef{Kind: kindConfigMap, Name: b.Name, UID: uid})
+		}
+	}
+	b, _ := json.Marshal(p)
+	return len(b)
 }
 
 // targetNamespaces returns the active namespaces the policy selects,

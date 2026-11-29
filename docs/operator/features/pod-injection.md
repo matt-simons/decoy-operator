@@ -60,6 +60,11 @@ response: 'quarantined: NetworkPolicy, detached from ReplicaSet api-85b57888b'
   source IP.
 - **Still named after the pod is gone.** The operator records which pod
   each token was issued to: `leakedFrom: shop/api-85b57888b-jstqc (deleted)`.
+  The record holds about 40,000 tokens per policy: with the 90-day
+  lifetime, about 440 new tokens a day (one per Secret bait in each new
+  pod). When it's full, the oldest records
+  of deleted pods are dropped first, and
+  `decoy_perpod_records_dropped_total` counts them.
 - **Tokens outlive their pods.** The pod's Secret is deleted with the pod,
   but its token keeps working until it expires (`--decoy-token-lifetime`,
   90 days), so a copy stolen earlier still raises the alarm. Tokens are

@@ -3,24 +3,23 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"sort"
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/prometheus/client_golang/prometheus"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	decoyv1 "github.com/matt-simons/decoy-operator/api/v1alpha1"
 	"github.com/matt-simons/decoy-operator/internal/decoy"
 	"github.com/matt-simons/decoy-operator/internal/webhook"
 )
-
-// MaxIssued bounds the record of issued tokens per policy; the oldest are
-// dropped first.
-const MaxIssued = 5000
 
 // IssuedTracker looks after per-pod decoy tokens once their pods exist:
 //
@@ -190,55 +189,102 @@ func ownedBy(o metav1.Object, uid string) bool {
 }
 
 // record merges what this sweep found into the policy's record, drops
-// expired tokens and keeps at most MaxIssued.
+// expired tokens and writes each token to its shard. A shard over
+// decoy.IssuedShardBytes drops its oldest records first.
 func (t *IssuedTracker) record(ctx context.Context, pol *decoyv1.DecoyPolicy, found map[string]decoy.Issued) error {
-	key := client.ObjectKey{Namespace: t.OperatorNamespace, Name: decoy.IssuedConfigMapName(pol.Name)}
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		var cm corev1.ConfigMap
-		err := t.Reader.Get(ctx, key, &cm)
-		create := apierrors.IsNotFound(err)
-		if err != nil && !create {
-			return err
-		}
+		shards := make([]*corev1.ConfigMap, decoy.IssuedShards)
 		all := map[string]decoy.Issued{}
-		for jti, v := range cm.Data {
-			var e decoy.Issued
-			if json.Unmarshal([]byte(v), &e) == nil {
-				all[jti] = e
+		for i := range shards {
+			var cm corev1.ConfigMap
+			err := t.Reader.Get(ctx, client.ObjectKey{Namespace: t.OperatorNamespace, Name: decoy.IssuedShardName(pol.Name, i)}, &cm)
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			shards[i] = &cm
+			// Any shard may hold any token: shard 0 held them all before
+			// the record was split.
+			for jti, v := range cm.Data {
+				var e decoy.Issued
+				if json.Unmarshal([]byte(v), &e) == nil {
+					all[jti] = e
+				}
 			}
 		}
 		for jti, e := range found {
 			all[jti] = e
 		}
 		now := t.now()
-		ids := make([]string, 0, len(all))
+		ids := make([][]string, decoy.IssuedShards)
 		for jti, e := range all {
 			if e.Expires.Before(now) {
 				continue // the token no longer works: nothing to attribute
 			}
-			ids = append(ids, jti)
+			n := decoy.IssuedShard(jti)
+			ids[n] = append(ids[n], jti)
 		}
-		sort.Slice(ids, func(i, j int) bool { return all[ids[i]].LastSeen.After(all[ids[j]].LastSeen) })
-		if len(ids) > MaxIssued {
-			t.Log.Info("record of per-pod decoy tokens full; dropping the oldest", "policy", pol.Name, "dropped", len(ids)-MaxIssued)
-			ids = ids[:MaxIssued]
-		}
-		data := make(map[string]string, len(ids))
-		for _, jti := range ids {
-			b, _ := json.Marshal(all[jti])
-			data[jti] = string(b)
-		}
-		if create {
-			if len(data) == 0 {
-				return nil
+		for i := range shards {
+			data, dropped := shardData(all, ids[i])
+			if dropped > 0 {
+				issuedDropped.WithLabelValues(pol.Name).Add(float64(dropped))
+				t.Log.Info("record of per-pod decoy tokens full; dropped the oldest", "policy", pol.Name, "shard", i, "dropped", dropped)
 			}
-			ctrl := true
-			cm = corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name,
-				OwnerReferences: []metav1.OwnerReference{{APIVersion: decoyv1.GroupVersion.String(), Kind: "DecoyPolicy",
-					Name: pol.Name, UID: pol.UID, Controller: &ctrl}}}, Data: data}
-			return t.Client.Create(ctx, &cm)
+			if err := t.writeShard(ctx, pol, i, shards[i], data); err != nil {
+				return err
+			}
 		}
-		cm.Data = data
-		return t.Client.Update(ctx, &cm)
+		return nil
 	})
 }
+
+// shardData is a shard's records, newest first, up to
+// decoy.IssuedShardBytes, and how many didn't fit.
+func shardData(all map[string]decoy.Issued, ids []string) (map[string]string, int) {
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := all[ids[i]].LastSeen, all[ids[j]].LastSeen
+		if a.Equal(b) {
+			return ids[i] < ids[j]
+		}
+		return a.After(b)
+	})
+	data := make(map[string]string, len(ids))
+	size := 0
+	for n, jti := range ids {
+		b, _ := json.Marshal(all[jti])
+		if size+len(jti)+len(b) > decoy.IssuedShardBytes {
+			return data, len(ids) - n
+		}
+		size += len(jti) + len(b)
+		data[jti] = string(b)
+	}
+	return data, 0
+}
+
+func (t *IssuedTracker) writeShard(ctx context.Context, pol *decoyv1.DecoyPolicy, i int, cm *corev1.ConfigMap, data map[string]string) error {
+	switch {
+	case cm == nil && len(data) == 0:
+		return nil
+	case cm == nil:
+		ctrl := true
+		return t.Client.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+			Namespace: t.OperatorNamespace, Name: decoy.IssuedShardName(pol.Name, i),
+			OwnerReferences: []metav1.OwnerReference{{APIVersion: decoyv1.GroupVersion.String(), Kind: "DecoyPolicy",
+				Name: pol.Name, UID: pol.UID, Controller: &ctrl}}}, Data: data})
+	case len(data) == 0 && i != 0:
+		return client.IgnoreNotFound(t.Client.Delete(ctx, cm, client.Preconditions{ResourceVersion: &cm.ResourceVersion}))
+	case maps.Equal(cm.Data, data):
+		return nil
+	}
+	cm.Data = data
+	return t.Client.Update(ctx, cm)
+}
+
+var issuedDropped = prometheus.NewCounterVec(prometheus.CounterOpts{
+	Name: "decoy_perpod_records_dropped_total",
+	Help: "Records of per-pod decoy tokens dropped because the policy's record was full. A dropped token still raises alerts, but can't name its pod once the pod is gone.",
+}, []string{"policy"})
+
+func init() { ctrlmetrics.Registry.MustRegister(issuedDropped) }

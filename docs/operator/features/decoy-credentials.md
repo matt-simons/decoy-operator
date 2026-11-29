@@ -49,6 +49,15 @@ spec:
     after things your environment really has: CI deployers, backup jobs,
     GitOps controllers.
 
+!!! note "Up to about 1,500 namespaces per policy"
+    A policy keeps a record of every decoy it placed, so it can update and
+    remove them, and Kubernetes limits how large that record can be. A
+    policy can track about 1,500 namespaces, fewer with many baits. Beyond
+    that, namespaces that already have decoys keep them, new ones get none,
+    and `Ready` is False with reason `TooManyNamespaces`. For a larger
+    estate, split the namespaces across several policies, for example by a
+    label you already have. The detection rules have no such limit.
+
 **Kubeconfig contents:**
 - `--kubeconfig-server` sets the API server URL (default
   `https://kubernetes.default.svc`). Use your external API URL for

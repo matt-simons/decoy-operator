@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/go-logr/logr"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -92,20 +94,124 @@ func TestIssuedTracker(t *testing.T) {
 		t.Fatalf("expiring token not renewed in place (minted %d)", minted)
 	}
 
-	var cm corev1.ConfigMap
-	if err := c.Get(context.Background(), client.ObjectKeyFromObject(record), &cm); err != nil {
-		t.Fatal(err)
-	}
+	rec := readIssued(t, c, "p")
 	for jti, pod := range map[string]string{"fresh": "web-1", "expiring": "web-2", "renewed": "web-2"} {
-		var e decoy.Issued
-		if err := json.Unmarshal([]byte(cm.Data[jti]), &e); err != nil || e.Pod != pod || e.PodUID == "" || e.Node != "worker-1" {
-			t.Errorf("record for %s: %+v %v", jti, e, err)
+		e, ok := rec[jti]
+		if !ok || e.Pod != pod || e.PodUID == "" || e.Node != "worker-1" {
+			t.Errorf("record for %s: %+v", jti, e)
 		}
 	}
-	if _, ok := cm.Data["old"]; ok {
+	if _, ok := rec["old"]; ok {
 		t.Error("expired record kept")
 	}
-	if _, ok := cm.Data["foreign"]; ok {
+	if _, ok := rec["foreign"]; ok {
 		t.Error("recorded a token that isn't a decoy's")
+	}
+}
+
+// readIssued reads every shard of a policy's record, checking each token
+// is in the shard its ID hashes to and each shard is within its limit.
+func readIssued(t *testing.T, c client.Client, policy string) map[string]decoy.Issued {
+	t.Helper()
+	out := map[string]decoy.Issued{}
+	for i := 0; i < decoy.IssuedShards; i++ {
+		var cm corev1.ConfigMap
+		err := c.Get(context.Background(), client.ObjectKey{Namespace: "decoy-system", Name: decoy.IssuedShardName(policy, i)}, &cm)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		size := 0
+		for jti, v := range cm.Data {
+			size += len(jti) + len(v)
+			if decoy.IssuedShard(jti) != i {
+				t.Errorf("token %s in shard %d, want %d", jti, i, decoy.IssuedShard(jti))
+			}
+			var e decoy.Issued
+			if err := json.Unmarshal([]byte(v), &e); err != nil {
+				t.Fatal(err)
+			}
+			out[jti] = e
+		}
+		if size > decoy.IssuedShardBytes {
+			t.Errorf("shard %d holds %d bytes, over %d", i, size, decoy.IssuedShardBytes)
+		}
+		if len(cm.Data) == 0 && i != 0 {
+			t.Errorf("empty shard %d kept", i)
+		}
+	}
+	return out
+}
+
+// A busy policy: far more records than one ConfigMap can hold, in a
+// v0.1.0 record (everything in shard 0). The sweep spreads them across
+// shards, keeps every one that fits, and drops only the oldest.
+func TestIssuedRecordShards(t *testing.T) {
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	pol := &decoyv1.DecoyPolicy{ObjectMeta: metav1.ObjectMeta{Name: "p", UID: "pol-uid"}}
+	entry := func(n int) (string, string) {
+		jti := fmt.Sprintf("%08x-1d2c-4b7a-9e31-%012x", n, n)
+		b, _ := json.Marshal(decoy.Issued{Namespace: "shop-frontend", Pod: fmt.Sprintf("web-7d9f8c6b5-%05d", n),
+			PodUID: fmt.Sprintf("%08x-5b1e-4c0d-8f3a-%012x", n, n), Node: "ip-10-0-12-34.eu-west-1.compute.internal",
+			Secret: fmt.Sprintf("argocd-deployer-kubeconfig-%08x", n), Expires: now.Add(60 * 24 * time.Hour),
+			LastSeen: now.Add(-time.Duration(n) * time.Minute)})
+		return jti, string(b)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		records int
+		dropped bool
+	}{
+		{"at the old cap", 5000, false},
+		{"beyond what the shards hold", 60000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			legacy := map[string]string{}
+			for n := 0; n < tc.records; n++ {
+				jti, v := entry(n)
+				legacy[jti] = v
+			}
+			s := runtime.NewScheme()
+			_ = clientgoscheme.AddToScheme(s)
+			_ = decoyv1.AddToScheme(s)
+			c := fake.NewClientBuilder().WithScheme(s).WithObjects(pol,
+				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "decoy-system", Name: decoy.IssuedConfigMapName("p")}, Data: legacy}).Build()
+			tr := &IssuedTracker{Client: c, Reader: c, OperatorNamespace: "decoy-system", Log: logr.Discard(), Now: func() time.Time { return now }}
+			if err := tr.record(context.Background(), pol, nil); err != nil {
+				t.Fatal(err)
+			}
+			rec := readIssued(t, c, "p")
+			if !tc.dropped {
+				if len(rec) != tc.records {
+					t.Fatalf("kept %d of %d records", len(rec), tc.records)
+				}
+				return
+			}
+			if len(rec) < 35000 || len(rec) >= tc.records {
+				t.Fatalf("kept %d of %d records", len(rec), tc.records)
+			}
+			// What was dropped is older than what was kept, shard by shard.
+			newestDropped := make([]time.Time, decoy.IssuedShards)
+			oldestKept := make([]time.Time, decoy.IssuedShards)
+			for n := 0; n < tc.records; n++ {
+				jti, _ := entry(n)
+				i, seen := decoy.IssuedShard(jti), now.Add(-time.Duration(n)*time.Minute)
+				if _, ok := rec[jti]; ok {
+					if oldestKept[i].IsZero() || seen.Before(oldestKept[i]) {
+						oldestKept[i] = seen
+					}
+				} else if seen.After(newestDropped[i]) {
+					newestDropped[i] = seen
+				}
+			}
+			for i := range oldestKept {
+				if !newestDropped[i].IsZero() && !newestDropped[i].Before(oldestKept[i]) {
+					t.Errorf("shard %d dropped a record newer than one it kept", i)
+				}
+			}
+		})
 	}
 }

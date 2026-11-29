@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -106,8 +107,9 @@ type Issued struct {
 	LastSeen  time.Time `json:"lastSeen"`
 }
 
-// IssuedConfigMapName is the per-policy record of issued tokens, in the
-// operator's namespace.
+// IssuedConfigMapName is the first shard of the per-policy record of
+// issued tokens, in the operator's namespace. Before v0.1.1 it was the
+// whole record.
 func IssuedConfigMapName(policy string) string {
 	name := "decoy-issued-" + policy
 	if len(name) > 253 {
@@ -115,6 +117,38 @@ func IssuedConfigMapName(policy string) string {
 		name = "decoy-issued-" + hex.EncodeToString(sum[:])[:32]
 	}
 	return name
+}
+
+// The record of issued tokens is split across IssuedShards ConfigMaps,
+// each token in the one its ID hashes to, so a lookup reads one
+// ConfigMap and the record isn't bound by one ConfigMap's 1 MiB limit.
+// Shards are created only when they hold something.
+const IssuedShards = 16
+
+// IssuedShardBytes bounds one shard's data, safely under the 1 MiB a
+// ConfigMap can hold. At about 340 bytes a record, the 16 shards hold
+// about 40,000 tokens per policy.
+const IssuedShardBytes = 900 << 10
+
+// IssuedShard is the shard a token ID is recorded in.
+func IssuedShard(jti string) int {
+	sum := sha256.Sum256([]byte(jti))
+	return int(sum[0]) % IssuedShards
+}
+
+// IssuedShardName is the name of a shard of a policy's record. Shard 0
+// keeps the name the whole record had before it was split.
+func IssuedShardName(policy string, shard int) string {
+	name := IssuedConfigMapName(policy)
+	if shard == 0 {
+		return name
+	}
+	suffix := "-" + strconv.Itoa(shard)
+	if len(name)+len(suffix) > 253 {
+		sum := sha256.Sum256([]byte(policy))
+		name = "decoy-issued-" + hex.EncodeToString(sum[:])[:32]
+	}
+	return name + suffix
 }
 
 // TokenFromBait extracts the token from a bait's content.
